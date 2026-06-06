@@ -14,6 +14,7 @@ from auth import create_session, get_current_user, require_auth
 from tables import User, Dock, DryingArea, DryingRack, LifeJacket
 from tables import DistributionRecord, RecoveryRecord, DryingRecord, DamageReport
 from tables import WarningThreshold, StockCheck, StockCheckItem, StockCheckDiscrepancy
+from tables import RepairWorkOrder, MaintenancePlan
 
 
 DEFAULT_THRESHOLD_VALUES = {
@@ -21,6 +22,9 @@ DEFAULT_THRESHOLD_VALUES = {
     "drying_timeout_days": 2,
     "long_not_cleaned_days": 30,
     "damage_pending_days": 1,
+    "maintenance_clean_interval_days": 30,
+    "maintenance_check_interval_days": 90,
+    "maintenance_usage_threshold": 20,
 }
 
 
@@ -359,6 +363,9 @@ async def dashboard(request: Request):
     long_not_cleaned = get_long_not_cleaned(today)
     damage_pending = get_damage_pending(today)
     stock_pending = get_pending_stock_discrepancies()
+    pending_repair = get_pending_repair_count()
+    pending_maintenance = get_pending_maintenance_count()
+    pending_recheck = get_pending_recheck_count()
 
     thresholds = {
         "overdue_not_recovered_days": get_threshold("overdue_not_recovered_days"),
@@ -372,6 +379,9 @@ async def dashboard(request: Request):
         "long_not_cleaned_count": len(long_not_cleaned),
         "damage_pending_count": len(damage_pending),
         "stock_pending_count": len(stock_pending),
+        "pending_repair_count": pending_repair,
+        "pending_maintenance_count": pending_maintenance,
+        "pending_recheck_count": pending_recheck,
         "overdue_not_recovered": overdue_not_recovered[:5],
         "drying_timeout": drying_timeout[:5],
         "long_not_cleaned": long_not_cleaned[:5],
@@ -1274,19 +1284,20 @@ async def thresholds_list(request: Request):
     error = request.query.get("error", [""])[0]
     success = request.query.get("success", [""])[0]
     thresholds = WarningThreshold.select().order_by(WarningThreshold.id).run_sync() or []
-    if not thresholds:
-        for key, val in DEFAULT_THRESHOLD_VALUES.items():
-            existing = WarningThreshold.select().where(WarningThreshold.key == key).first().run_sync()
-            if not existing:
-                for th in [
-                    {"key": "overdue_not_recovered_days", "value": 3, "name": "超期未回收预警阈值", "description": "救生衣发放后超过该天数未回收即触发预警", "unit": "天"},
-                    {"key": "drying_timeout_days", "value": 2, "name": "晾挂超时预警阈值", "description": "救生衣晾挂超过该天数未下架即触发预警", "unit": "天"},
-                    {"key": "long_not_cleaned_days", "value": 30, "name": "长期未清洗预警阈值", "description": "救生衣超过该天数未清洗即触发预警", "unit": "天"},
-                    {"key": "damage_pending_days", "value": 1, "name": "损坏未处理预警阈值", "description": "损坏上报后超过该天数未处理即触发预警", "unit": "天"},
-                ]:
-                    if th["key"] == key:
-                        WarningThreshold(**th).save().run_sync()
-        thresholds = WarningThreshold.select().order_by(WarningThreshold.id).run_sync() or []
+    existing_keys = [t["key"] for t in thresholds]
+    all_thresholds_config = [
+        {"key": "overdue_not_recovered_days", "value": 3, "name": "超期未回收预警阈值", "description": "救生衣发放后超过该天数未回收即触发预警", "unit": "天"},
+        {"key": "drying_timeout_days", "value": 2, "name": "晾挂超时预警阈值", "description": "救生衣晾挂超过该天数未下架即触发预警", "unit": "天"},
+        {"key": "long_not_cleaned_days", "value": 30, "name": "长期未清洗预警阈值", "description": "救生衣超过该天数未清洗即触发预警", "unit": "天"},
+        {"key": "damage_pending_days", "value": 1, "name": "损坏未处理预警阈值", "description": "损坏上报后超过该天数未处理即触发预警", "unit": "天"},
+        {"key": "maintenance_clean_interval_days", "value": 30, "name": "定期清洗间隔天数", "description": "救生衣清洗间隔天数，超过后自动生成清洗计划", "unit": "天"},
+        {"key": "maintenance_check_interval_days", "value": 90, "name": "定期复检间隔天数", "description": "救生衣复检间隔天数，超过后自动生成复检计划", "unit": "天"},
+        {"key": "maintenance_usage_threshold", "value": 20, "name": "使用频次触发保养次数", "description": "救生衣使用达到此次数后自动生成保养计划", "unit": "次"},
+    ]
+    for th in all_thresholds_config:
+        if th["key"] not in existing_keys:
+            WarningThreshold(**th).save().run_sync()
+    thresholds = WarningThreshold.select().order_by(WarningThreshold.id).run_sync() or []
     return render(
         request,
         "thresholds/list.html",
@@ -1846,6 +1857,496 @@ async def stock_discrepancy_handle(request: Request, discrepancy_id: int):
             }).where((DryingRecord.life_jacket == target_jacket_id) & (DryingRecord.status == "晾挂中")).run_sync()
 
     return redirect("/stock-discrepancies?success=差异已处理")
+
+
+def generate_work_order_no():
+    today = date.today()
+    prefix = "WO" + today.strftime("%Y%m%d")
+    last = RepairWorkOrder.select(RepairWorkOrder.work_order_no).where(
+        RepairWorkOrder.work_order_no.like(prefix + "%")
+    ).order_by(RepairWorkOrder.id, ascending=False).first().run_sync()
+    seq = 1
+    if last and last["work_order_no"]:
+        try:
+            seq = int(last["work_order_no"][-4:]) + 1
+        except (ValueError, IndexError):
+            seq = 1
+    return f"{prefix}{seq:04d}"
+
+
+def generate_plan_no():
+    today = date.today()
+    prefix = "MP" + today.strftime("%Y%m%d")
+    last = MaintenancePlan.select(MaintenancePlan.plan_no).where(
+        MaintenancePlan.plan_no.like(prefix + "%")
+    ).order_by(MaintenancePlan.id, ascending=False).first().run_sync()
+    seq = 1
+    if last and last["plan_no"]:
+        try:
+            seq = int(last["plan_no"][-4:]) + 1
+        except (ValueError, IndexError):
+            seq = 1
+    return f"{prefix}{seq:04d}"
+
+
+def get_jacket_usage_count(jacket_id):
+    return DistributionRecord.count().where(
+        DistributionRecord.life_jacket == jacket_id
+    ).run_sync() or 0
+
+
+def get_last_check_date(jacket_id):
+    last_stock = StockCheckItem.select(StockCheck.stock_check.check_date).where(
+        (StockCheckItem.life_jacket == jacket_id) & (StockCheckItem.actual_found == "是")
+    ).order_by(StockCheckItem.id, ascending=False).first().run_sync()
+    if last_stock:
+        check_date = last_stock.get("check_date") or last_stock.get("stock_check.check_date")
+        return check_date
+    return None
+
+
+def auto_generate_repair_work_orders(operator=None):
+    created_count = 0
+    pending_reports = DamageReport.select().where(
+        (DamageReport.status == "待处理") & (DamageReport.id.not_in(
+            RepairWorkOrder.select(RepairWorkOrder.damage_report).where(
+                RepairWorkOrder.damage_report.is_not_null()
+            )
+        ))
+    ).run_sync() or []
+    for r in pending_reports:
+        problem_type = "损坏"
+        if "污损" in (r["description"] or ""):
+            problem_type = "污损"
+        elif "缺失" in (r["description"] or "") or "配件" in (r["description"] or ""):
+            problem_type = "配件缺失"
+        wo = RepairWorkOrder(
+            work_order_no=generate_work_order_no(),
+            life_jacket=r["life_jacket"],
+            problem_type=problem_type,
+            description=r["description"],
+            source="损坏上报",
+            damage_report=r["id"],
+            priority="紧急" if r["damage_level"] == "严重" else "普通",
+            status="待维修",
+            created_by=operator,
+        )
+        wo.save().run_sync()
+        created_count += 1
+
+    pending_discrepancies = StockCheckDiscrepancy.select().where(
+        (StockCheckDiscrepancy.status == "待处理") &
+        (StockCheckDiscrepancy.discrepancy_type.is_in(["缺失", "状态不一致", "多出"])) &
+        (StockCheckDiscrepancy.life_jacket.is_not_null()) &
+        (StockCheckDiscrepancy.id.not_in(
+            RepairWorkOrder.select(RepairWorkOrder.stock_discrepancy).where(
+                RepairWorkOrder.stock_discrepancy.is_not_null()
+            )
+        ))
+    ).run_sync() or []
+    for d in pending_discrepancies:
+        problem_type = "损坏"
+        if d["discrepancy_type"] == "缺失":
+            problem_type = "状态异常"
+        elif d["discrepancy_type"] == "状态不一致":
+            problem_type = "状态异常"
+        wo = RepairWorkOrder(
+            work_order_no=generate_work_order_no(),
+            life_jacket=d["life_jacket"],
+            problem_type=problem_type,
+            description=d["description"] or "盘点异常",
+            source="盘点异常",
+            stock_discrepancy=d["id"],
+            priority="普通",
+            status="待维修",
+            created_by=operator,
+        )
+        wo.save().run_sync()
+        created_count += 1
+
+    return created_count
+
+
+def auto_generate_maintenance_plans(operator=None):
+    created_count = 0
+    today = date.today()
+    clean_interval = get_threshold("maintenance_clean_interval_days")
+    check_interval = get_threshold("maintenance_check_interval_days")
+    usage_threshold = get_threshold("maintenance_usage_threshold")
+    clean_threshold_date = today - timedelta(days=clean_interval)
+    check_threshold_date = today - timedelta(days=check_interval)
+
+    jackets = LifeJacket.select().run_sync() or []
+    for j in jackets:
+        usage_count = get_jacket_usage_count(j["id"])
+        last_clean = j["last_clean_date"]
+        last_check = get_last_check_date(j["id"])
+
+        need_clean = False
+        need_check = False
+        need_maintenance_by_usage = False
+
+        if last_clean is None or last_clean <= clean_threshold_date:
+            existing_clean = MaintenancePlan.select().where(
+                (MaintenancePlan.life_jacket == j["id"]) &
+                (MaintenancePlan.plan_type == "清洗") &
+                (MaintenancePlan.status.is_in(["待执行", "执行中"]))
+            ).first().run_sync()
+            if not existing_clean:
+                need_clean = True
+
+        if last_check is None or last_check <= check_threshold_date:
+            existing_check = MaintenancePlan.select().where(
+                (MaintenancePlan.life_jacket == j["id"]) &
+                (MaintenancePlan.plan_type == "复检") &
+                (MaintenancePlan.status.is_in(["待执行", "执行中"]))
+            ).first().run_sync()
+            if not existing_check:
+                need_check = True
+
+        if usage_count >= usage_threshold and usage_count > 0:
+            existing_maint = MaintenancePlan.select().where(
+                (MaintenancePlan.life_jacket == j["id"]) &
+                (MaintenancePlan.plan_type == "保养") &
+                (MaintenancePlan.status.is_in(["待执行", "执行中"]))
+            ).first().run_sync()
+            if not existing_maint:
+                need_maintenance_by_usage = True
+
+        if need_clean:
+            mp = MaintenancePlan(
+                plan_no=generate_plan_no(),
+                life_jacket=j["id"],
+                plan_type="清洗",
+                plan_date=today,
+                description="定期清洗计划",
+                frequency_basis=f"超过{clean_interval}天未清洗",
+                last_clean_date=last_clean,
+                responsible_person=j.get("responsible_person"),
+                status="待执行",
+            )
+            mp.save().run_sync()
+            created_count += 1
+
+        if need_check:
+            mp = MaintenancePlan(
+                plan_no=generate_plan_no(),
+                life_jacket=j["id"],
+                plan_type="复检",
+                plan_date=today,
+                description="定期复检计划",
+                frequency_basis=f"超过{check_interval}天未复检",
+                last_check_date=last_check,
+                responsible_person=j.get("responsible_person"),
+                status="待执行",
+            )
+            mp.save().run_sync()
+            created_count += 1
+
+        if need_maintenance_by_usage:
+            mp = MaintenancePlan(
+                plan_no=generate_plan_no(),
+                life_jacket=j["id"],
+                plan_type="保养",
+                plan_date=today,
+                description="使用频次触发保养",
+                frequency_basis=f"使用累计{usage_count}次",
+                usage_count=usage_count,
+                responsible_person=j.get("responsible_person"),
+                status="待执行",
+            )
+            mp.save().run_sync()
+            created_count += 1
+
+    return created_count
+
+
+def get_pending_repair_count():
+    return RepairWorkOrder.count().where(
+        RepairWorkOrder.status.is_in(["待维修", "维修中"])
+    ).run_sync() or 0
+
+
+def get_pending_maintenance_count():
+    return MaintenancePlan.count().where(
+        (MaintenancePlan.plan_type.is_in(["清洗", "保养"])) &
+        (MaintenancePlan.status == "待执行")
+    ).run_sync() or 0
+
+
+def get_pending_recheck_count():
+    return MaintenancePlan.count().where(
+        (MaintenancePlan.plan_type == "复检") &
+        (MaintenancePlan.status == "待执行")
+    ).run_sync() or 0
+
+
+@app.router.get("/repair-work-orders")
+@require_auth
+async def repair_work_orders_list(request: Request):
+    status = request.query.get("status", [""])[0]
+    query = request.query.get("q", [""])[0]
+    problem_type = request.query.get("problem_type", [""])[0]
+    error = request.query.get("error", [""])[0]
+    q = RepairWorkOrder.select(
+        RepairWorkOrder.all_columns(),
+        RepairWorkOrder.life_jacket.jacket_code.as_alias("jacket_code"),
+    )
+    if status:
+        q = q.where(RepairWorkOrder.status == status)
+    if problem_type:
+        q = q.where(RepairWorkOrder.problem_type == problem_type)
+    if query:
+        q = q.where(
+            (RepairWorkOrder.life_jacket.jacket_code.ilike(f"%{query}%")) |
+            (RepairWorkOrder.work_order_no.ilike(f"%{query}%")) |
+            (RepairWorkOrder.description.ilike(f"%{query}%"))
+        )
+    orders = q.order_by(RepairWorkOrder.id, ascending=False).run_sync() or []
+    return render(
+        request,
+        "repair_work_orders/list.html",
+        orders=orders,
+        status=status,
+        problem_type=problem_type,
+        query=query,
+        error=error,
+    )
+
+
+@app.router.get("/repair-work-orders/create")
+@require_auth
+async def repair_work_order_create_form(request: Request):
+    jackets = LifeJacket.select().order_by(LifeJacket.jacket_code).run_sync() or []
+    return render(
+        request,
+        "repair_work_orders/form.html",
+        order=None,
+        jackets=jackets,
+        today=date.today().isoformat(),
+    )
+
+
+@app.router.post("/repair-work-orders/create")
+@require_auth
+async def repair_work_order_create(request: Request):
+    data = await get_form_data(request)
+    jacket_id = data.get("life_jacket", "").strip()
+    problem_type = data.get("problem_type", "").strip()
+    description = data.get("description", "").strip()
+    if not jacket_id:
+        jackets = LifeJacket.select().order_by(LifeJacket.jacket_code).run_sync() or []
+        return render(request, "repair_work_orders/form.html", order=None, jackets=jackets, error="请选择救生衣", today=date.today().isoformat())
+    if not problem_type:
+        jackets = LifeJacket.select().order_by(LifeJacket.jacket_code).run_sync() or []
+        return render(request, "repair_work_orders/form.html", order=None, jackets=jackets, error="请选择问题类型", today=date.today().isoformat())
+    if not description:
+        jackets = LifeJacket.select().order_by(LifeJacket.jacket_code).run_sync() or []
+        return render(request, "repair_work_orders/form.html", order=None, jackets=jackets, error="请填写问题描述", today=date.today().isoformat())
+    created_by = data.get("created_by", "").strip() or (request.user.get("username", "") if hasattr(request, "user") else "")
+    order = RepairWorkOrder(
+        work_order_no=generate_work_order_no(),
+        life_jacket=int(jacket_id),
+        problem_type=problem_type,
+        description=description,
+        source="手动创建",
+        responsible_person=data.get("responsible_person", "").strip() or None,
+        priority=data.get("priority", "普通").strip() or "普通",
+        status="待维修",
+        created_by=created_by,
+        remark=data.get("remark", "").strip() or None,
+    )
+    order.save().run_sync()
+    return redirect("/repair-work-orders")
+
+
+@app.router.get("/repair-work-orders/{order_id}")
+@require_auth
+async def repair_work_order_detail(request: Request, order_id: int):
+    order = RepairWorkOrder.select(
+        RepairWorkOrder.all_columns(),
+        RepairWorkOrder.life_jacket.jacket_code.as_alias("jacket_code"),
+        RepairWorkOrder.life_jacket.size.as_alias("size"),
+    ).where(RepairWorkOrder.id == order_id).first().run_sync()
+    if not order:
+        return redirect("/repair-work-orders?error=工单不存在")
+    return render(request, "repair_work_orders/detail.html", order=order)
+
+
+@app.router.get("/repair-work-orders/{order_id}/handle")
+@require_auth
+async def repair_work_order_handle_form(request: Request, order_id: int):
+    order = RepairWorkOrder.select(
+        RepairWorkOrder.all_columns(),
+        RepairWorkOrder.life_jacket.jacket_code.as_alias("jacket_code"),
+    ).where(RepairWorkOrder.id == order_id).first().run_sync()
+    if not order:
+        return redirect("/repair-work-orders?error=工单不存在")
+    jackets = LifeJacket.select().order_by(LifeJacket.jacket_code).run_sync() or []
+    return render(request, "repair_work_orders/handle.html", order=order, jackets=jackets, today=date.today().isoformat())
+
+
+@app.router.post("/repair-work-orders/{order_id}/handle")
+@require_auth
+async def repair_work_order_handle(request: Request, order_id: int):
+    data = await get_form_data(request)
+    order = RepairWorkOrder.select().where(RepairWorkOrder.id == order_id).first().run_sync()
+    if not order:
+        return redirect("/repair-work-orders?error=工单不存在")
+    new_status = data.get("status", "").strip() or order["status"]
+    handler = data.get("responsible_person", "").strip() or (request.user.get("username", "") if hasattr(request, "user") else "")
+    repair_result = data.get("repair_result", "").strip() or None
+    completed_date_str = data.get("completed_date", "").strip()
+    completed_date = date.fromisoformat(completed_date_str) if completed_date_str else None
+    jacket_status = data.get("jacket_status", "").strip()
+    RepairWorkOrder.update(
+        {
+            RepairWorkOrder.status: new_status,
+            RepairWorkOrder.responsible_person: handler,
+            RepairWorkOrder.repair_result: repair_result,
+            RepairWorkOrder.completed_date: completed_date,
+            RepairWorkOrder.remark: data.get("remark", "").strip() or None,
+            RepairWorkOrder.updated_at: datetime.now(),
+        }
+    ).where(RepairWorkOrder.id == order_id).run_sync()
+    if jacket_status:
+        LifeJacket.update({LifeJacket.status: jacket_status}).where(LifeJacket.id == order["life_jacket"]).run_sync()
+    return redirect("/repair-work-orders")
+
+
+@app.router.post("/repair-work-orders/auto-generate")
+@require_auth
+async def repair_work_order_auto_generate(request: Request):
+    operator = request.user.get("username", "") if hasattr(request, "user") else ""
+    count = auto_generate_repair_work_orders(operator)
+    return redirect(f"/repair-work-orders?error=已自动生成 {count} 条维修工单")
+
+
+@app.router.get("/maintenance-plans")
+@require_auth
+async def maintenance_plans_list(request: Request):
+    status = request.query.get("status", [""])[0]
+    plan_type = request.query.get("plan_type", [""])[0]
+    query = request.query.get("q", [""])[0]
+    error = request.query.get("error", [""])[0]
+    success = request.query.get("success", [""])[0]
+    q = MaintenancePlan.select(
+        MaintenancePlan.all_columns(),
+        MaintenancePlan.life_jacket.jacket_code.as_alias("jacket_code"),
+    )
+    if status:
+        q = q.where(MaintenancePlan.status == status)
+    if plan_type:
+        q = q.where(MaintenancePlan.plan_type == plan_type)
+    if query:
+        q = q.where(
+            (MaintenancePlan.life_jacket.jacket_code.ilike(f"%{query}%")) |
+            (MaintenancePlan.plan_no.ilike(f"%{query}%"))
+        )
+    plans = q.order_by(MaintenancePlan.id, ascending=False).run_sync() or []
+    return render(
+        request,
+        "maintenance_plans/list.html",
+        plans=plans,
+        status=status,
+        plan_type=plan_type,
+        query=query,
+        error=error,
+        success=success,
+    )
+
+
+@app.router.get("/maintenance-plans/create")
+@require_auth
+async def maintenance_plan_create_form(request: Request):
+    jackets = LifeJacket.select().order_by(LifeJacket.jacket_code).run_sync() or []
+    return render(
+        request,
+        "maintenance_plans/form.html",
+        plan=None,
+        jackets=jackets,
+        today=date.today().isoformat(),
+    )
+
+
+@app.router.post("/maintenance-plans/create")
+@require_auth
+async def maintenance_plan_create(request: Request):
+    data = await get_form_data(request)
+    jacket_id = data.get("life_jacket", "").strip()
+    plan_type = data.get("plan_type", "").strip()
+    plan_date_str = data.get("plan_date", "").strip()
+    if not jacket_id:
+        jackets = LifeJacket.select().order_by(LifeJacket.jacket_code).run_sync() or []
+        return render(request, "maintenance_plans/form.html", plan=None, jackets=jackets, error="请选择救生衣", today=date.today().isoformat())
+    if not plan_type:
+        jackets = LifeJacket.select().order_by(LifeJacket.jacket_code).run_sync() or []
+        return render(request, "maintenance_plans/form.html", plan=None, jackets=jackets, error="请选择计划类型", today=date.today().isoformat())
+    if not plan_date_str:
+        jackets = LifeJacket.select().order_by(LifeJacket.jacket_code).run_sync() or []
+        return render(request, "maintenance_plans/form.html", plan=None, jackets=jackets, error="请选择计划日期", today=date.today().isoformat())
+    plan = MaintenancePlan(
+        plan_no=generate_plan_no(),
+        life_jacket=int(jacket_id),
+        plan_type=plan_type,
+        plan_date=date.fromisoformat(plan_date_str),
+        description=data.get("description", "").strip() or None,
+        frequency_basis=data.get("frequency_basis", "").strip() or None,
+        responsible_person=data.get("responsible_person", "").strip() or None,
+        status="待执行",
+        remark=data.get("remark", "").strip() or None,
+    )
+    plan.save().run_sync()
+    return redirect("/maintenance-plans")
+
+
+@app.router.get("/maintenance-plans/{plan_id}/execute")
+@require_auth
+async def maintenance_plan_execute_form(request: Request, plan_id: int):
+    plan = MaintenancePlan.select(
+        MaintenancePlan.all_columns(),
+        MaintenancePlan.life_jacket.jacket_code.as_alias("jacket_code"),
+    ).where(MaintenancePlan.id == plan_id).first().run_sync()
+    if not plan:
+        return redirect("/maintenance-plans?error=计划不存在")
+    return render(request, "maintenance_plans/execute.html", plan=plan, today=date.today().isoformat())
+
+
+@app.router.post("/maintenance-plans/{plan_id}/execute")
+@require_auth
+async def maintenance_plan_execute(request: Request, plan_id: int):
+    data = await get_form_data(request)
+    plan = MaintenancePlan.select().where(MaintenancePlan.id == plan_id).first().run_sync()
+    if not plan:
+        return redirect("/maintenance-plans?error=计划不存在")
+    new_status = data.get("status", "").strip() or "已完成"
+    operator = data.get("operator", "").strip() or (request.user.get("username", "") if hasattr(request, "user") else "")
+    actual_date_str = data.get("actual_date", "").strip()
+    actual_date = date.fromisoformat(actual_date_str) if actual_date_str else date.today()
+    result = data.get("result", "").strip() or None
+    remark = data.get("remark", "").strip() or None
+    update_clean_date = data.get("update_clean_date", "").strip()
+    MaintenancePlan.update(
+        {
+            MaintenancePlan.status: new_status,
+            MaintenancePlan.actual_date: actual_date,
+            MaintenancePlan.result: result,
+            MaintenancePlan.operator: operator,
+            MaintenancePlan.remark: remark,
+            MaintenancePlan.updated_at: datetime.now(),
+        }
+    ).where(MaintenancePlan.id == plan_id).run_sync()
+    if update_clean_date == "on" and plan["plan_type"] == "清洗":
+        LifeJacket.update({LifeJacket.last_clean_date: actual_date}).where(LifeJacket.id == plan["life_jacket"]).run_sync()
+    return redirect("/maintenance-plans?success=保养计划已记录")
+
+
+@app.router.post("/maintenance-plans/auto-generate")
+@require_auth
+async def maintenance_plan_auto_generate(request: Request):
+    operator = request.user.get("username", "") if hasattr(request, "user") else ""
+    count = auto_generate_maintenance_plans(operator)
+    return redirect(f"/maintenance-plans?success=已自动生成 {count} 条保养计划")
 
 
 if __name__ == "__main__":

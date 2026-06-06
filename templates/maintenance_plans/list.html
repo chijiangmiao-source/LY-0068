@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}保养计划管理{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+    <h1 class="text-2xl font-bold text-gray-800"><i class="ri-calendar-check-line text-blue-600 mr-2"></i>保养计划管理</h1>
+    <div class="flex gap-2">
+        <form method="post" action="/maintenance-plans/auto-generate" class="inline">
+            <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg shadow transition"><i class="ri-magic-line mr-1"></i>自动生成计划</button>
+        </form>
+        <a href="/maintenance-plans/create" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg shadow transition"><i class="ri-add-line mr-1"></i>新增计划</a>
+    </div>
+</div>
+{% if error %}
+<div class="mb-4 p-3 bg-blue-50 border border-blue-200 text-blue-700 rounded-lg">
+    <i class="ri-information-line mr-2"></i>{{ error }}
+</div>
+{% endif %}
+{% if success %}
+<div class="mb-4 p-3 bg-green-50 border border-green-200 text-green-700 rounded-lg">
+    <i class="ri-checkbox-circle-line mr-2"></i>{{ success }}
+</div>
+{% endif %}
+<div class="bg-white rounded-xl shadow p-5 mb-4">
+    <form method="get" class="flex flex-wrap gap-2">
+        <input type="text" name="q" value="{{ query }}" placeholder="搜索计划编号或救生衣编号..." class="flex-1 min-w-48 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+        <select name="status" class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            <option value="">全部状态</option>
+            <option value="待执行" {% if status == "待执行" %}selected{% endif %}>待执行</option>
+            <option value="执行中" {% if status == "执行中" %}selected{% endif %}>执行中</option>
+            <option value="已完成" {% if status == "已完成" %}selected{% endif %}>已完成</option>
+            <option value="已取消" {% if status == "已取消" %}selected{% endif %}>已取消</option>
+        </select>
+        <select name="plan_type" class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            <option value="">全部类型</option>
+            <option value="清洗" {% if plan_type == "清洗" %}selected{% endif %}>清洗</option>
+            <option value="保养" {% if plan_type == "保养" %}selected{% endif %}>保养</option>
+            <option value="复检" {% if plan_type == "复检" %}selected{% endif %}>复检</option>
+        </select>
+        <button type="submit" class="bg-gray-600 hover:bg-gray-700 text-white px-5 py-2 rounded-lg transition"><i class="ri-search-line mr-1"></i>搜索</button>
+        <a href="/maintenance-plans" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-5 py-2 rounded-lg transition">重置</a>
+    </form>
+</div>
+<div class="bg-white rounded-xl shadow overflow-hidden">
+    {% if plans %}
+    <table class="w-full text-sm">
+        <thead class="bg-gray-50">
+            <tr class="text-left text-gray-600">
+                <th class="py-3 px-4">计划编号</th>
+                <th class="py-3 px-4">救生衣编号</th>
+                <th class="py-3 px-4">计划类型</th>
+                <th class="py-3 px-4">计划日期</th>
+                <th class="py-3 px-4">触发依据</th>
+                <th class="py-3 px-4">责任人</th>
+                <th class="py-3 px-4">状态</th>
+                <th class="py-3 px-4">实际完成</th>
+                <th class="py-3 px-4">操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for p in plans %}
+            <tr class="border-t border-gray-100 hover:bg-gray-50">
+                <td class="py-3 px-4 font-mono font-medium text-blue-600">{{ p.plan_no }}</td>
+                <td class="py-3 px-4 font-mono">{{ p.jacket_code }}</td>
+                <td class="py-3 px-4">
+                    {% if p.plan_type == "清洗" %}
+                    <span class="px-2 py-1 bg-cyan-100 text-cyan-700 rounded-full text-xs">清洗</span>
+                    {% elif p.plan_type == "保养" %}
+                    <span class="px-2 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs">保养</span>
+                    {% elif p.plan_type == "复检" %}
+                    <span class="px-2 py-1 bg-purple-100 text-purple-700 rounded-full text-xs">复检</span>
+                    {% else %}
+                    <span class="px-2 py-1 bg-gray-100 text-gray-700 rounded-full text-xs">{{ p.plan_type }}</span>
+                    {% endif %}
+                </td>
+                <td class="py-3 px-4 text-gray-600">{{ p.plan_date }}</td>
+                <td class="py-3 px-4 text-gray-600 text-xs">{{ p.frequency_basis or '-' }}</td>
+                <td class="py-3 px-4 text-gray-600">{{ p.responsible_person or '-' }}</td>
+                <td class="py-3 px-4">
+                    {% if p.status == "待执行" %}
+                    <span class="px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs">待执行</span>
+                    {% elif p.status == "执行中" %}
+                    <span class="px-2 py-1 bg-blue-100 text-blue-700 rounded-full text-xs">执行中</span>
+                    {% elif p.status == "已完成" %}
+                    <span class="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs">已完成</span>
+                    {% elif p.status == "已取消" %}
+                    <span class="px-2 py-1 bg-gray-100 text-gray-700 rounded-full text-xs">已取消</span>
+                    {% endif %}
+                </td>
+                <td class="py-3 px-4 text-gray-500">{{ p.actual_date or '-' }}</td>
+                <td class="py-3 px-4">
+                    {% if p.status not in ["已完成", "已取消"] %}
+                    <a href="/maintenance-plans/{{ p.id }}/execute" class="text-blue-600 hover:text-blue-800"><i class="ri-play-circle-line mr-1"></i>执行</a>
+                    {% else %}
+                    <span class="text-gray-400">-</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="text-gray-500 text-center py-12">暂无保养计划记录</p>
+    {% endif %}
+</div>
+{% endblock %}

@@ -4,6 +4,7 @@ from piccolo_conf import DB
 from tables import User, Dock, DryingArea, DryingRack, LifeJacket
 from tables import DistributionRecord, RecoveryRecord, DryingRecord, DamageReport
 from tables import WarningThreshold, StockCheck, StockCheckItem, StockCheckDiscrepancy
+from tables import RepairWorkOrder, MaintenancePlan
 
 
 DEFAULT_THRESHOLDS = [
@@ -35,6 +36,27 @@ DEFAULT_THRESHOLDS = [
         "description": "损坏上报后超过该天数未处理即触发预警",
         "unit": "天",
     },
+    {
+        "key": "maintenance_clean_interval_days",
+        "value": 30,
+        "name": "定期清洗间隔天数",
+        "description": "救生衣清洗间隔天数，超过后自动生成清洗计划",
+        "unit": "天",
+    },
+    {
+        "key": "maintenance_check_interval_days",
+        "value": 90,
+        "name": "定期复检间隔天数",
+        "description": "救生衣复检间隔天数，超过后自动生成复检计划",
+        "unit": "天",
+    },
+    {
+        "key": "maintenance_usage_threshold",
+        "value": 20,
+        "name": "使用频次触发保养次数",
+        "description": "救生衣使用达到此次数后自动生成保养计划",
+        "unit": "次",
+    },
 ]
 
 
@@ -53,6 +75,8 @@ async def init_db():
         StockCheck,
         StockCheckItem,
         StockCheckDiscrepancy,
+        RepairWorkOrder,
+        MaintenancePlan,
     ]
 
     for table in tables:

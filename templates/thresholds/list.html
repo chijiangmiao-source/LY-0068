@@ -46,6 +46,12 @@
                                 <i class="ri-drop-line text-amber-600 mr-2"></i>
                                 {% elif th.key == 'damage_pending_days' %}
                                 <i class="ri-error-warning-line text-rose-600 mr-2"></i>
+                                {% elif th.key == 'maintenance_clean_interval_days' %}
+                                <i class="ri-drop-line text-cyan-600 mr-2"></i>
+                                {% elif th.key == 'maintenance_check_interval_days' %}
+                                <i class="ri-eye-line text-violet-600 mr-2"></i>
+                                {% elif th.key == 'maintenance_usage_threshold' %}
+                                <i class="ri-refresh-line text-emerald-600 mr-2"></i>
                                 {% endif %}
                                 {{ th.name }}
                             </div>

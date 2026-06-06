@@ -11,6 +11,8 @@ from tables.warning_threshold import WarningThreshold
 from tables.stock_check import StockCheck
 from tables.stock_check_item import StockCheckItem
 from tables.stock_check_discrepancy import StockCheckDiscrepancy
+from tables.repair_work_order import RepairWorkOrder
+from tables.maintenance_plan import MaintenancePlan
 
 __all__ = [
     "User",
@@ -26,4 +28,6 @@ __all__ = [
     "StockCheck",
     "StockCheckItem",
     "StockCheckDiscrepancy",
+    "RepairWorkOrder",
+    "MaintenancePlan",
 ]

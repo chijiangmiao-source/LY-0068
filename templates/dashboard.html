@@ -136,6 +136,42 @@
             </div>
             <p class="text-xs text-gray-500 mt-2">盘点发现的缺失、错放、状态异常等</p>
         </a>
+        <a href="/repair-work-orders?status=待维修" class="block bg-white rounded-lg shadow-sm hover:shadow-md transition p-4 border-l-4 border-rose-500">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-sm text-gray-600">待维修工单</p>
+                    <p class="text-3xl font-bold text-rose-600 mt-1">{{ alerts.pending_repair_count or 0 }}</p>
+                </div>
+                <div class="w-12 h-12 bg-rose-100 rounded-full flex items-center justify-center">
+                    <i class="ri-tools-line text-2xl text-rose-600"></i>
+                </div>
+            </div>
+            <p class="text-xs text-gray-500 mt-2">待维修和维修中的工单总数</p>
+        </a>
+        <a href="/maintenance-plans?plan_type=保养&plan_type=清洗&status=待执行" class="block bg-white rounded-lg shadow-sm hover:shadow-md transition p-4 border-l-4 border-emerald-500">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-sm text-gray-600">待保养/清洗</p>
+                    <p class="text-3xl font-bold text-emerald-600 mt-1">{{ alerts.pending_maintenance_count or 0 }}</p>
+                </div>
+                <div class="w-12 h-12 bg-emerald-100 rounded-full flex items-center justify-center">
+                    <i class="ri-drop-line text-2xl text-emerald-600"></i>
+                </div>
+            </div>
+            <p class="text-xs text-gray-500 mt-2">待执行的清洗和保养计划</p>
+        </a>
+        <a href="/maintenance-plans?plan_type=复检&status=待执行" class="block bg-white rounded-lg shadow-sm hover:shadow-md transition p-4 border-l-4 border-violet-500">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-sm text-gray-600">待复检</p>
+                    <p class="text-3xl font-bold text-violet-600 mt-1">{{ alerts.pending_recheck_count or 0 }}</p>
+                </div>
+                <div class="w-12 h-12 bg-violet-100 rounded-full flex items-center justify-center">
+                    <i class="ri-eye-line text-2xl text-violet-600"></i>
+                </div>
+            </div>
+            <p class="text-xs text-gray-500 mt-2">待执行的定期复检计划</p>
+        </a>
     </div>
 </div>
 
