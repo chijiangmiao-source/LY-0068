@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}盘点差异处理{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+    <h1 class="text-2xl font-bold text-gray-800"><i class="ri-alert-line text-rose-600 mr-2"></i>盘点差异处理</h1>
+    <a href="/stock-checks" class="text-gray-600 hover:text-gray-800 bg-white border border-gray-300 px-4 py-2 rounded-lg transition"><i class="ri-arrow-left-line mr-1"></i>盘点记录</a>
+</div>
+
+{% if error %}
+<div class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg mb-4">
+    <i class="ri-error-warning-line mr-1"></i>{{ error }}
+</div>
+{% endif %}
+{% if success %}
+<div class="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg mb-4">
+    <i class="ri-checkbox-circle-line mr-1"></i>{{ success }}
+</div>
+{% endif %}
+
+<div class="bg-white rounded-xl shadow p-5 mb-4">
+    <form method="get" class="flex flex-wrap gap-2">
+        <select name="discrepancy_type" class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            <option value="">全部差异类型</option>
+            <option value="缺失" {% if discrepancy_type == "缺失" %}selected{% endif %}>缺失</option>
+            <option value="错放" {% if discrepancy_type == "错放" %}selected{% endif %}>错放</option>
+            <option value="状态不一致" {% if discrepancy_type == "状态不一致" %}selected{% endif %}>状态不一致</option>
+            <option value="数量不符" {% if discrepancy_type == "数量不符" %}selected{% endif %}>数量不符</option>
+        </select>
+        <select name="status" class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            <option value="">全部处理状态</option>
+            <option value="待处理" {% if status == "待处理" %}selected{% endif %}>待处理</option>
+            <option value="处理中" {% if status == "处理中" %}selected{% endif %}>处理中</option>
+            <option value="已处理" {% if status == "已处理" %}selected{% endif %}>已处理</option>
+        </select>
+        <button type="submit" class="bg-gray-600 hover:bg-gray-700 text-white px-5 py-2 rounded-lg transition"><i class="ri-search-line mr-1"></i>搜索</button>
+        <a href="/stock-discrepancies" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-5 py-2 rounded-lg transition">重置</a>
+    </form>
+</div>
+
+<div class="bg-white rounded-xl shadow overflow-hidden">
+    {% if discrepancies %}
+    <table class="w-full text-sm">
+        <thead class="bg-gray-50">
+            <tr class="text-left text-gray-600">
+                <th class="py-3 px-4">ID</th>
+                <th class="py-3 px-4">差异类型</th>
+                <th class="py-3 px-4">救生衣</th>
+                <th class="py-3 px-4">盘点信息</th>
+                <th class="py-3 px-4">系统记录</th>
+                <th class="py-3 px-4">实际盘点</th>
+                <th class="py-3 px-4">处理状态</th>
+                <th class="py-3 px-4">处理人/日期</th>
+                <th class="py-3 px-4">操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for d in discrepancies %}
+            <tr class="border-t border-gray-100 hover:bg-gray-50">
+                <td class="py-3 px-4">{{ d.id }}</td>
+                <td class="py-3 px-4">
+                    {% if d.discrepancy_type == "缺失" %}
+                    <span class="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs font-bold">缺失</span>
+                    {% elif d.discrepancy_type == "错放" %}
+                    <span class="px-2 py-1 bg-orange-100 text-orange-700 rounded-full text-xs font-bold">错放</span>
+                    {% elif d.discrepancy_type == "状态不一致" %}
+                    <span class="px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs font-bold">状态不一致</span>
+                    {% elif d.discrepancy_type == "数量不符" %}
+                    <span class="px-2 py-1 bg-purple-100 text-purple-700 rounded-full text-xs font-bold">数量不符</span>
+                    {% else %}
+                    <span class="px-2 py-1 bg-gray-100 text-gray-700 rounded-full text-xs">{{ d.discrepancy_type }}</span>
+                    {% endif %}
+                </td>
+                <td class="py-3 px-4">
+                    {% if d.jacket_code %}
+                    <span class="font-mono font-medium text-blue-600">{{ d.jacket_code }}</span>
+                    {% else %}
+                    <span class="text-gray-400">-</span>
+                    {% endif %}
+                </td>
+                <td class="py-3 px-4 text-gray-600 text-xs">
+                    <div>{{ d.check_type }}盘点</div>
+                    <div>{{ d.check_date }}</div>
+                </td>
+                <td class="py-3 px-4 text-gray-600 text-xs">{{ d.expected_value or '-' }}</td>
+                <td class="py-3 px-4 text-gray-600 text-xs">{{ d.actual_value or '-' }}</td>
+                <td class="py-3 px-4">
+                    {% if d.status == "待处理" %}
+                    <span class="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs font-bold">待处理</span>
+                    {% elif d.status == "处理中" %}
+                    <span class="px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs">处理中</span>
+                    {% elif d.status == "已处理" %}
+                    <span class="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs">已处理</span>
+                    {% endif %}
+                </td>
+                <td class="py-3 px-4 text-gray-600 text-xs">
+                    <div>{{ d.handler or '-' }}</div>
+                    <div>{{ d.handle_date or '-' }}</div>
+                </td>
+                <td class="py-3 px-4">
+                    {% if d.status != "已处理" %}
+                    <a href="/stock-discrepancies/{{ d.id }}/handle" class="text-blue-600 hover:text-blue-800"><i class="ri-tools-line mr-1"></i>处理</a>
+                    {% else %}
+                    <span class="text-gray-400 text-xs" title="{{ d.handle_remark }}">已处理</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="text-gray-500 text-center py-12"><i class="ri-checkbox-circle-line text-green-500 mr-1 text-lg"></i>暂无差异记录</p>
+    {% endif %}
+</div>
+{% endblock %}

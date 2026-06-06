@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}处理盘点差异{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <h1 class="text-2xl font-bold text-gray-800"><i class="ri-tools-line text-blue-600 mr-2"></i>处理盘点差异</h1>
+    <a href="/stock-discrepancies" class="text-gray-600 hover:text-gray-800"><i class="ri-arrow-left-line mr-1"></i>返回</a>
+</div>
+
+<div class="bg-white rounded-xl shadow p-6 max-w-2xl">
+    <div class="mb-6 p-4 {% if discrepancy.discrepancy_type == '缺失' %}bg-red-50 border-red-200{% elif discrepancy.discrepancy_type == '错放' %}bg-orange-50 border-orange-200{% elif discrepancy.discrepancy_type == '状态不一致' %}bg-amber-50 border-amber-200{% elif discrepancy.discrepancy_type == '数量不符' %}bg-purple-50 border-purple-200{% else %}bg-gray-50 border-gray-200{% endif %} rounded-lg border">
+        <div class="grid grid-cols-2 gap-3 text-sm mb-2">
+            <div>
+                <span class="text-gray-500">差异类型：</span>
+                {% if discrepancy.discrepancy_type == "缺失" %}
+                <span class="px-2 py-0.5 bg-red-100 text-red-700 rounded text-xs font-bold">缺失</span>
+                {% elif discrepancy.discrepancy_type == "错放" %}
+                <span class="px-2 py-0.5 bg-orange-100 text-orange-700 rounded text-xs font-bold">错放</span>
+                {% elif discrepancy.discrepancy_type == "状态不一致" %}
+                <span class="px-2 py-0.5 bg-amber-100 text-amber-700 rounded text-xs font-bold">状态不一致</span>
+                {% elif discrepancy.discrepancy_type == "数量不符" %}
+                <span class="px-2 py-0.5 bg-purple-100 text-purple-700 rounded text-xs font-bold">数量不符</span>
+                {% endif %}
+            </div>
+            <div>
+                <span class="text-gray-500">救生衣编号：</span>
+                {% if discrepancy.jacket_code %}
+                <span class="font-mono font-medium text-blue-600">{{ discrepancy.jacket_code }}</span>
+                {% else %}
+                <span class="text-gray-400">-</span>
+                {% endif %}
+            </div>
+            <div>
+                <span class="text-gray-500">盘点类型：</span>
+                <span class="text-gray-800">{{ discrepancy.check_type }}</span>
+            </div>
+            <div>
+                <span class="text-gray-500">盘点日期：</span>
+                <span class="text-gray-800">{{ discrepancy.check_date }}</span>
+            </div>
+        </div>
+        {% if discrepancy.expected_value or discrepancy.actual_value %}
+        <div class="text-sm mt-2">
+            <p><span class="text-gray-500">系统记录：</span><span class="text-gray-800">{{ discrepancy.expected_value }}</span></p>
+            <p><span class="text-gray-500">实际盘点：</span><span class="text-gray-800">{{ discrepancy.actual_value }}</span></p>
+        </div>
+        {% endif %}
+        <p class="text-sm mt-2"><span class="text-gray-500">差异描述：</span><span class="text-gray-800">{{ discrepancy.description }}</span></p>
+    </div>
+
+    <form method="post" action="/stock-discrepancies/{{ discrepancy.id }}/handle">
+        <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-700 mb-1">处理状态</label>
+            <select name="status" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                <option value="处理中">处理中</option>
+                <option value="已处理">已处理</option>
+            </select>
+        </div>
+        <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-700 mb-1">处理人</label>
+            <input type="text" name="handler" value="{{ current_user.username }}" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+        </div>
+        {% if discrepancy.life_jacket %}
+        <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-700 mb-1">救生衣状态更新</label>
+            <select name="update_jacket_status" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                <option value="">不更新</option>
+                <option value="在库">在库</option>
+                <option value="已发放">已发放</option>
+                <option value="晾挂中">晾挂中</option>
+                <option value="已损坏">已损坏</option>
+            </select>
+            <p class="text-xs text-gray-500 mt-1">如需要，可同步更新系统中该救生衣的状态</p>
+        </div>
+        {% endif %}
+        <div class="mb-6">
+            <label class="block text-sm font-medium text-gray-700 mb-1">处理备注</label>
+            <textarea name="handle_remark" rows="3" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" placeholder="请输入处理说明..."></textarea>
+        </div>
+        <div class="flex gap-3">
+            <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-lg shadow transition"><i class="ri-save-line mr-1"></i>保存处理</button>
+            <a href="/stock-discrepancies" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-6 py-2.5 rounded-lg transition">取消</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

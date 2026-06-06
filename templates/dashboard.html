@@ -75,7 +75,7 @@
             <i class="ri-settings-3-line mr-1"></i>调整预警阈值
         </a>
     </div>
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
         <a href="#alert-overdue" class="block bg-white rounded-lg shadow-sm hover:shadow-md transition p-4 border-l-4 border-red-500">
             <div class="flex items-center justify-between">
                 <div>
@@ -123,6 +123,18 @@
                 </div>
             </div>
             <p class="text-xs text-gray-500 mt-2">超过{{ thresholds.damage_pending_days }}天未处理的损坏上报</p>
+        </a>
+        <a href="/stock-discrepancies?status=待处理" class="block bg-white rounded-lg shadow-sm hover:shadow-md transition p-4 border-l-4 border-indigo-500">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-sm text-gray-600">盘点异常待处理</p>
+                    <p class="text-3xl font-bold text-indigo-600 mt-1">{{ alerts.stock_pending_count or 0 }}</p>
+                </div>
+                <div class="w-12 h-12 bg-indigo-100 rounded-full flex items-center justify-center">
+                    <i class="ri-inventory-line text-2xl text-indigo-600"></i>
+                </div>
+            </div>
+            <p class="text-xs text-gray-500 mt-2">盘点发现的缺失、错放、状态异常等</p>
         </a>
     </div>
 </div>
@@ -281,6 +293,56 @@
         </div>
         {% else %}
         <p class="text-gray-400 text-center py-6"><i class="ri-checkbox-circle-line text-green-500 mr-1"></i>暂无待处理损坏</p>
+        {% endif %}
+    </div>
+    <div id="alert-stock" class="bg-white rounded-xl shadow p-5">
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="text-lg font-bold text-gray-800"><i class="ri-inventory-line text-indigo-600 mr-2"></i>盘点异常待处理</h2>
+            <a href="/stock-discrepancies?status=待处理" class="text-sm text-blue-600 hover:text-blue-800"><i class="ri-arrow-right-line"></i>查看全部</a>
+        </div>
+        {% if alerts.stock_pending %}
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead>
+                    <tr class="border-b border-gray-200 text-left text-gray-600">
+                        <th class="py-2 px-2">差异类型</th>
+                        <th class="py-2 px-2">救生衣</th>
+                        <th class="py-2 px-2">描述</th>
+                        <th class="py-2 px-2">盘点日期</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for d in alerts.stock_pending %}
+                    <tr class="border-b border-gray-100 hover:bg-indigo-50">
+                        <td class="py-2 px-2">
+                            {% if d.discrepancy_type == "缺失" %}
+                            <span class="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xs font-bold">缺失</span>
+                            {% elif d.discrepancy_type == "错放" %}
+                            <span class="px-2 py-0.5 bg-orange-100 text-orange-700 rounded-full text-xs font-bold">错放</span>
+                            {% elif d.discrepancy_type == "状态不一致" %}
+                            <span class="px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full text-xs font-bold">状态异常</span>
+                            {% elif d.discrepancy_type == "数量不符" %}
+                            <span class="px-2 py-0.5 bg-purple-100 text-purple-700 rounded-full text-xs font-bold">数量不符</span>
+                            {% else %}
+                            <span class="px-2 py-0.5 bg-gray-100 text-gray-700 rounded-full text-xs">{{ d.discrepancy_type }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="py-2 px-2 font-mono text-blue-600">
+                            {% if d.jacket_code %}
+                            <a href="/tracking?q={{ d.jacket_code }}">{{ d.jacket_code }}</a>
+                            {% else %}
+                            <span class="text-gray-400">-</span>
+                            {% endif %}
+                        </td>
+                        <td class="py-2 px-2 text-gray-600 text-xs">{{ d.description }}</td>
+                        <td class="py-2 px-2 text-gray-600 text-xs">{{ d.check_date }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-gray-400 text-center py-6"><i class="ri-checkbox-circle-line text-green-500 mr-1"></i>暂无盘点异常</p>
         {% endif %}
     </div>
 </div>

@@ -3,7 +3,7 @@ from datetime import date
 from piccolo_conf import DB
 from tables import User, Dock, DryingArea, DryingRack, LifeJacket
 from tables import DistributionRecord, RecoveryRecord, DryingRecord, DamageReport
-from tables import WarningThreshold
+from tables import WarningThreshold, StockCheck, StockCheckItem, StockCheckDiscrepancy
 
 
 DEFAULT_THRESHOLDS = [
@@ -50,6 +50,9 @@ async def init_db():
         DryingRecord,
         DamageReport,
         WarningThreshold,
+        StockCheck,
+        StockCheckItem,
+        StockCheckDiscrepancy,
     ]
 
     for table in tables:

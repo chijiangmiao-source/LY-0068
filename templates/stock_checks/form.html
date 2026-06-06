@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}发起盘点{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <h1 class="text-2xl font-bold text-gray-800"><i class="ri-add-circle-line text-blue-600 mr-2"></i>发起盘点</h1>
+    <a href="/stock-checks" class="text-gray-600 hover:text-gray-800"><i class="ri-arrow-left-line mr-1"></i>返回</a>
+</div>
+
+<div class="bg-white rounded-xl shadow p-6 max-w-3xl">
+    {% if error %}
+    <div class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg mb-6">
+        <i class="ri-error-warning-line mr-1"></i>{{ error }}
+    </div>
+    {% endif %}
+    <form method="post" action="/stock-checks/create">
+        <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-700 mb-1">盘点类型 <span class="text-red-500">*</span></label>
+            <select name="check_type" id="check_type" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                <option value="">请选择盘点类型</option>
+                <option value="码头">按码头盘点</option>
+                <option value="晾挂区">按晾挂区盘点</option>
+                <option value="晾挂位">按晾挂位盘点</option>
+            </select>
+        </div>
+
+        <div class="mb-4" id="dock_field" style="display:none;">
+            <label class="block text-sm font-medium text-gray-700 mb-1">选择码头 <span class="text-red-500">*</span></label>
+            <select name="dock_id" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                <option value="">请选择码头</option>
+                {% for d in docks %}
+                <option value="{{ d.id }}">{{ d.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="mb-4" id="area_field" style="display:none;">
+            <label class="block text-sm font-medium text-gray-700 mb-1">选择晾挂区 <span class="text-red-500">*</span></label>
+            <select name="area_id" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                <option value="">请选择晾挂区</option>
+                {% for a in areas %}
+                <option value="{{ a.id }}">{{ a.name }}{% if a.dock_name %} ({{ a.dock_name }}){% endif %}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="mb-4" id="rack_field" style="display:none;">
+            <label class="block text-sm font-medium text-gray-700 mb-1">选择晾挂位 <span class="text-red-500">*</span></label>
+            <select name="rack_id" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                <option value="">请选择晾挂位</option>
+                {% for r in racks %}
+                <option value="{{ r.id }}">{{ r.rack_code }}{% if r.area_name %} ({{ r.area_name }}){% endif %}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">盘点日期</label>
+                <input type="date" name="check_date" value="{{ today }}" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">操作员</label>
+                <input type="text" name="operator" value="{{ current_user.username }}" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" placeholder="请输入操作员姓名">
+            </div>
+        </div>
+
+        <div class="mb-6">
+            <label class="block text-sm font-medium text-gray-700 mb-1">备注</label>
+            <textarea name="remark" rows="2" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" placeholder="可选备注信息..."></textarea>
+        </div>
+
+        <div class="flex gap-3">
+            <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-lg shadow transition"><i class="ri-save-line mr-1"></i>发起盘点</button>
+            <a href="/stock-checks" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-6 py-2.5 rounded-lg transition">取消</a>
+        </div>
+    </form>
+</div>
+
+<script>
+document.getElementById('check_type').addEventListener('change', function() {
+    var val = this.value;
+    document.getElementById('dock_field').style.display = val === '码头' ? 'block' : 'none';
+    document.getElementById('area_field').style.display = val === '晾挂区' ? 'block' : 'none';
+    document.getElementById('rack_field').style.display = val === '晾挂位' ? 'block' : 'none';
+});
+</script>
+{% endblock %}

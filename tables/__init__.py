@@ -8,6 +8,9 @@ from tables.recovery_record import RecoveryRecord
 from tables.drying_record import DryingRecord
 from tables.damage_report import DamageReport
 from tables.warning_threshold import WarningThreshold
+from tables.stock_check import StockCheck
+from tables.stock_check_item import StockCheckItem
+from tables.stock_check_discrepancy import StockCheckDiscrepancy
 
 __all__ = [
     "User",
@@ -20,4 +23,7 @@ __all__ = [
     "DryingRecord",
     "DamageReport",
     "WarningThreshold",
+    "StockCheck",
+    "StockCheckItem",
+    "StockCheckDiscrepancy",
 ]

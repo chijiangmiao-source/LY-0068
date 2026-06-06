@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %}盘点详情{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+    <h1 class="text-2xl font-bold text-gray-800"><i class="ri-file-list-3-line text-blue-600 mr-2"></i>盘点详情</h1>
+    <div class="flex gap-2">
+        <a href="/stock-checks" class="text-gray-600 hover:text-gray-800 bg-white border border-gray-300 px-4 py-2 rounded-lg transition"><i class="ri-arrow-left-line mr-1"></i>返回列表</a>
+        {% if check.status == "已盘点" %}
+        <a href="/stock-discrepancies?status=待处理" class="bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-lg shadow transition"><i class="ri-alert-line mr-1"></i>查看待处理差异</a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="bg-white rounded-xl shadow p-5 mb-6">
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm mb-4">
+        <div>
+            <span class="text-gray-500">盘点类型：</span>
+            <span class="px-2 py-0.5 bg-blue-100 text-blue-700 rounded text-xs">{{ check.check_type }}</span>
+        </div>
+        <div>
+            <span class="text-gray-500">盘点范围：</span>
+            <span class="font-medium text-gray-800">
+                {% if check.check_type == "码头" %}{{ check.dock_name or '-' }}
+                {% elif check.check_type == "晾挂区" %}{{ check.area_name or '-' }}
+                {% elif check.check_type == "晾挂位" %}{{ check.rack_code or '-' }}
+                {% endif %}
+            </span>
+        </div>
+        <div>
+            <span class="text-gray-500">盘点日期：</span>
+            <span class="text-gray-800">{{ check.check_date }}</span>
+        </div>
+        <div>
+            <span class="text-gray-500">操作员：</span>
+            <span class="text-gray-800">{{ check.operator or '-' }}</span>
+        </div>
+        <div>
+            <span class="text-gray-500">预期数量：</span>
+            <span class="font-bold text-gray-800">{{ check.expected_count }}</span>
+        </div>
+        <div>
+            <span class="text-gray-500">实际在库数量：</span>
+            <span class="font-bold {% if check.actual_stock_count is not none and check.actual_stock_count != check.expected_count %}text-red-600{% else %}text-green-600{% endif %}">
+                {{ check.actual_stock_count if check.actual_stock_count is not none else '-' }}
+            </span>
+        </div>
+        <div>
+            <span class="text-gray-500">实际挂位数量：</span>
+            <span class="font-bold text-gray-800">{{ check.actual_rack_count if check.actual_rack_count is not none else '-' }}</span>
+        </div>
+        <div>
+            <span class="text-gray-500">盘点状态：</span>
+            {% if check.status == "待盘点" %}
+            <span class="px-2 py-0.5 bg-amber-100 text-amber-700 rounded text-xs">待盘点</span>
+            {% elif check.status == "已盘点" %}
+            <span class="px-2 py-0.5 bg-green-100 text-green-700 rounded text-xs">已盘点</span>
+            {% endif %}
+        </div>
+    </div>
+    {% if check.remark %}
+    <div class="text-sm"><span class="text-gray-500">备注：</span><span class="text-gray-800">{{ check.remark }}</span></div>
+    {% endif %}
+</div>
+
+{% if discrepancies %}
+<div class="bg-gradient-to-r from-red-50 to-rose-50 rounded-xl shadow border border-red-100 p-5 mb-6">
+    <h2 class="text-lg font-bold text-gray-800 mb-3 flex items-center">
+        <i class="ri-alert-line text-red-600 mr-2"></i>本次盘点发现的差异（共 {{ discrepancies|length }} 条）
+    </h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {% for d in discrepancies %}
+        <div class="bg-white rounded-lg shadow-sm p-4 border-l-4 {% if d.discrepancy_type == '缺失' %}border-red-500{% elif d.discrepancy_type == '错放' %}border-orange-500{% elif d.discrepancy_type == '状态不一致' %}border-amber-500{% elif d.discrepancy_type == '数量不符' %}border-purple-500{% endif %}">
+            <div class="flex items-start justify-between mb-2">
+                <span class="px-2 py-0.5 rounded text-xs font-bold {% if d.discrepancy_type == '缺失' %}bg-red-100 text-red-700{% elif d.discrepancy_type == '错放' %}bg-orange-100 text-orange-700{% elif d.discrepancy_type == '状态不一致' %}bg-amber-100 text-amber-700{% elif d.discrepancy_type == '数量不符' %}bg-purple-100 text-purple-700{% endif %}">
+                    {{ d.discrepancy_type }}
+                </span>
+                {% if d.status == "待处理" %}
+                <span class="px-2 py-0.5 bg-red-100 text-red-700 rounded text-xs">待处理</span>
+                {% else %}
+                <span class="px-2 py-0.5 bg-green-100 text-green-700 rounded text-xs">{{ d.status }}</span>
+                {% endif %}
+            </div>
+            <p class="text-sm text-gray-700 mb-1">
+                {% if d.jacket_code %}救生衣编号：<span class="font-mono font-medium text-blue-600">{{ d.jacket_code }}</span>{% endif %}
+            </p>
+            <p class="text-sm text-gray-600">{{ d.description }}</p>
+            {% if d.expected_value %}
+            <p class="text-xs text-gray-500 mt-1">系统记录：{{ d.expected_value }} → 实际盘点：{{ d.actual_value }}</p>
+            {% endif %}
+            {% if d.status == "待处理" %}
+            <div class="mt-2">
+                <a href="/stock-discrepancies/{{ d.id }}/handle" class="text-xs text-blue-600 hover:text-blue-800"><i class="ri-tools-line mr-1"></i>去处理</a>
+            </div>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<form method="post" action="/stock-checks/{{ check.id }}/submit">
+    <div class="bg-white rounded-xl shadow p-5 mb-6">
+        <h2 class="text-lg font-bold text-gray-800 mb-4 flex items-center">
+            <i class="ri-checkbox-circle-line text-blue-600 mr-2"></i>救生衣盘点明细
+            <span class="ml-2 text-xs text-gray-500 font-normal">共 {{ items|length }} 条记录</span>
+        </h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">实际在库总数量（件）</label>
+                <input type="number" name="actual_stock_count" min="0" value="{{ check.actual_stock_count if check.actual_stock_count is not none else check.expected_count }}" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">实际挂位总数量（件）</label>
+                <input type="number" name="actual_rack_count" min="0" value="{{ check.actual_rack_count if check.actual_rack_count is not none else '' }}" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" placeholder="晾挂盘点时填写">
+            </div>
+        </div>
+        {% if items %}
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50">
+                    <tr class="text-left text-gray-600">
+                        <th class="py-3 px-3">救生衣编号</th>
+                        <th class="py-3 px-3">尺码</th>
+                        <th class="py-3 px-3">系统状态</th>
+                        <th class="py-3 px-3">系统位置</th>
+                        <th class="py-3 px-3">是否找到</th>
+                        <th class="py-3 px-3">实际状态</th>
+                        <th class="py-3 px-3">实际位置</th>
+                        <th class="py-3 px-3">实物状态</th>
+                        <th class="py-3 px-3">备注</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for it in items %}
+                    <tr class="border-t border-gray-100">
+                        <td class="py-3 px-3 font-mono font-medium text-blue-600">{{ it.jacket_code }}</td>
+                        <td class="py-3 px-3 text-gray-700">{{ it.size or '-' }}</td>
+                        <td class="py-3 px-3 text-gray-700">{{ it.expected_status or '-' }}</td>
+                        <td class="py-3 px-3 text-gray-600 text-xs">{{ it.expected_location or '-' }}</td>
+                        <td class="py-3 px-3">
+                            <select name="actual_found_{{ it.id }}" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                                <option value="是" {% if it.actual_found == "是" %}selected{% endif %}>是</option>
+                                <option value="否" {% if it.actual_found == "否" %}selected{% endif %}>否</option>
+                            </select>
+                        </td>
+                        <td class="py-3 px-3">
+                            <select name="actual_status_{{ it.id }}" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                                <option value="">（不更新）</option>
+                                <option value="在库" {% if it.actual_status == "在库" %}selected{% endif %}>在库</option>
+                                <option value="已发放" {% if it.actual_status == "已发放" %}selected{% endif %}>已发放</option>
+                                <option value="晾挂中" {% if it.actual_status == "晾挂中" %}selected{% endif %}>晾挂中</option>
+                                <option value="已损坏" {% if it.actual_status == "已损坏" %}selected{% endif %}>已损坏</option>
+                            </select>
+                        </td>
+                        <td class="py-3 px-3">
+                            <input type="text" name="actual_location_{{ it.id }}" value="{{ it.actual_location or '' }}" placeholder="实际位置" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                        </td>
+                        <td class="py-3 px-3">
+                            <select name="physical_condition_{{ it.id }}" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                                <option value="">（未填写）</option>
+                                <option value="完好" {% if it.physical_condition == "完好" %}selected{% endif %}>完好</option>
+                                <option value="轻微脏污" {% if it.physical_condition == "轻微脏污" %}selected{% endif %}>轻微脏污</option>
+                                <option value="需清洗" {% if it.physical_condition == "需清洗" %}selected{% endif %}>需清洗</option>
+                                <option value="轻微破损" {% if it.physical_condition == "轻微破损" %}selected{% endif %}>轻微破损</option>
+                                <option value="严重破损" {% if it.physical_condition == "严重破损" %}selected{% endif %}>严重破损</option>
+                            </select>
+                        </td>
+                        <td class="py-3 px-3">
+                            <input type="text" name="remark_{{ it.id }}" value="{{ it.remark or '' }}" placeholder="备注" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-gray-500 text-center py-8">暂无可盘点的救生衣</p>
+        {% endif %}
+    </div>
+
+    <div class="flex gap-3">
+        <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-lg shadow transition"><i class="ri-save-line mr-1"></i>
+            {% if check.status == "已盘点" %}重新提交盘点结果{% else %}提交盘点结果{% endif %}
+        </button>
+        <a href="/stock-checks" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-6 py-2.5 rounded-lg transition">取消</a>
+    </div>
+</form>
+{% endblock %}

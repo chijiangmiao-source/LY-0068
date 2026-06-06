@@ -12,7 +12,7 @@ from config import SESSION_COOKIE_NAME
 from auth import create_session, get_current_user, require_auth
 from tables import User, Dock, DryingArea, DryingRack, LifeJacket
 from tables import DistributionRecord, RecoveryRecord, DryingRecord, DamageReport
-from tables import WarningThreshold
+from tables import WarningThreshold, StockCheck, StockCheckItem, StockCheckDiscrepancy
 
 
 DEFAULT_THRESHOLD_VALUES = {
@@ -357,6 +357,7 @@ async def dashboard(request: Request):
     drying_timeout = get_drying_timeout(today)
     long_not_cleaned = get_long_not_cleaned(today)
     damage_pending = get_damage_pending(today)
+    stock_pending = get_pending_stock_discrepancies()
 
     thresholds = {
         "overdue_not_recovered_days": get_threshold("overdue_not_recovered_days"),
@@ -369,10 +370,12 @@ async def dashboard(request: Request):
         "drying_timeout_count": len(drying_timeout),
         "long_not_cleaned_count": len(long_not_cleaned),
         "damage_pending_count": len(damage_pending),
+        "stock_pending_count": len(stock_pending),
         "overdue_not_recovered": overdue_not_recovered[:5],
         "drying_timeout": drying_timeout[:5],
         "long_not_cleaned": long_not_cleaned[:5],
         "damage_pending": damage_pending[:5],
+        "stock_pending": stock_pending[:5],
     }
 
     return render(
@@ -1316,6 +1319,397 @@ async def thresholds_save(request: Request):
             except ValueError:
                 return redirect("/settings/thresholds?error=请输入有效的数字")
     return redirect("/settings/thresholds?success=预警阈值已更新")
+
+
+def get_pending_stock_discrepancies():
+    return (
+        StockCheckDiscrepancy.select(
+            StockCheckDiscrepancy.all_columns(),
+            StockCheckDiscrepancy.life_jacket.jacket_code.as_alias("jacket_code"),
+            StockCheckDiscrepancy.stock_check.check_date.as_alias("check_date"),
+        )
+        .where(StockCheckDiscrepancy.status == "待处理")
+        .order_by(StockCheckDiscrepancy.id, ascending=False)
+        .run_sync()
+    ) or []
+
+
+def build_jacket_expected_location(jacket_id):
+    jacket = LifeJacket.select(
+        LifeJacket.all_columns(),
+        LifeJacket.dock.name.as_alias("dock_name"),
+    ).where(LifeJacket.id == jacket_id).first().run_sync()
+    if not jacket:
+        return None
+    if jacket["status"] == "晾挂中":
+        drying = (
+            DryingRecord.select(
+                DryingRecord.all_columns(),
+                DryingRecord.drying_rack.rack_code.as_alias("rack_code"),
+                DryingRecord.drying_rack.drying_area.name.as_alias("area_name"),
+            )
+            .where((DryingRecord.life_jacket == jacket_id) & (DryingRecord.status == "晾挂中"))
+            .first()
+            .run_sync()
+        )
+        if drying:
+            return f"{drying['area_name'] or '未知晾挂区'} / {drying['rack_code'] or '未知挂位'}"
+    if jacket["dock_name"]:
+        return f"码头：{jacket['dock_name']}"
+    return f"状态：{jacket['status']}"
+
+
+def get_jackets_for_check(check_type, dock_id=None, area_id=None, rack_id=None):
+    jackets_query = LifeJacket.select(
+        LifeJacket.all_columns(),
+        LifeJacket.dock.name.as_alias("dock_name"),
+    )
+    if check_type == "码头":
+        if dock_id:
+            jackets_query = jackets_query.where(LifeJacket.dock == int(dock_id))
+    elif check_type == "晾挂区":
+        if area_id:
+            rack_ids = [r["id"] for r in DryingRack.select(DryingRack.id).where(DryingRack.drying_area == int(area_id)).run_sync() or []]
+            if rack_ids:
+                drying_jacket_ids = [
+                    r["life_jacket"] for r in
+                    (DryingRecord.select(DryingRecord.life_jacket)
+                        .where((DryingRecord.drying_rack.is_in(rack_ids)) & (DryingRecord.status == "晾挂中"))
+                        .run_sync() or [])
+                ]
+                if drying_jacket_ids:
+                    jackets_query = jackets_query.where(LifeJacket.id.is_in(drying_jacket_ids))
+                else:
+                    return []
+    elif check_type == "晾挂位":
+        if rack_id:
+            drying_jacket_ids = [
+                r["life_jacket"] for r in
+                (DryingRecord.select(DryingRecord.life_jacket)
+                    .where((DryingRecord.drying_rack == int(rack_id)) & (DryingRecord.status == "晾挂中"))
+                    .run_sync() or [])
+            ]
+            if drying_jacket_ids:
+                jackets_query = jackets_query.where(LifeJacket.id.is_in(drying_jacket_ids))
+            else:
+                return []
+    return jackets_query.order_by(LifeJacket.jacket_code).run_sync() or []
+
+
+@app.router.get("/stock-checks")
+@require_auth
+async def stock_checks_list(request: Request):
+    status = request.query.get("status", [""])[0]
+    check_type = request.query.get("check_type", [""])[0]
+    error = request.query.get("error", [""])[0]
+    q = StockCheck.select(
+        StockCheck.all_columns(),
+        StockCheck.dock.name.as_alias("dock_name"),
+        StockCheck.drying_area.name.as_alias("area_name"),
+        StockCheck.drying_rack.rack_code.as_alias("rack_code"),
+    )
+    if status:
+        q = q.where(StockCheck.status == status)
+    if check_type:
+        q = q.where(StockCheck.check_type == check_type)
+    checks = q.order_by(StockCheck.id, ascending=False).run_sync() or []
+    pending_count = StockCheckDiscrepancy.count().where(StockCheckDiscrepancy.status == "待处理").run_sync() or 0
+    return render(
+        request,
+        "stock_checks/list.html",
+        checks=checks,
+        status=status,
+        check_type=check_type,
+        error=error,
+        pending_discrepancy_count=pending_count,
+    )
+
+
+@app.router.get("/stock-checks/create")
+@require_auth
+async def stock_check_create_form(request: Request):
+    docks = Dock.select().order_by(Dock.name).run_sync() or []
+    areas = DryingArea.select(
+        DryingArea.all_columns(),
+        DryingArea.dock.name.as_alias("dock_name"),
+    ).order_by(DryingArea.id).run_sync() or []
+    racks = DryingRack.select(
+        DryingRack.all_columns(),
+        DryingRack.drying_area.name.as_alias("area_name"),
+    ).order_by(DryingRack.id).run_sync() or []
+    return render(
+        request,
+        "stock_checks/form.html",
+        check=None,
+        docks=docks,
+        areas=areas,
+        racks=racks,
+        today=date.today().isoformat(),
+    )
+
+
+@app.router.post("/stock-checks/create")
+@require_auth
+async def stock_check_create(request: Request):
+    data = await get_form_data(request)
+    check_type = data.get("check_type", "").strip()
+    if check_type not in ["码头", "晾挂区", "晾挂位"]:
+        docks = Dock.select().order_by(Dock.name).run_sync() or []
+        areas = DryingArea.select().order_by(DryingArea.id).run_sync() or []
+        racks = DryingRack.select().order_by(DryingRack.id).run_sync() or []
+        return render(
+            request, "stock_checks/form.html",
+            check=None, docks=docks, areas=areas, racks=racks,
+            error="请选择盘点类型", today=date.today().isoformat(),
+        )
+    dock_id = data.get("dock_id", "").strip() or None
+    area_id = data.get("area_id", "").strip() or None
+    rack_id = data.get("rack_id", "").strip() or None
+    if check_type == "码头" and not dock_id:
+        docks = Dock.select().order_by(Dock.name).run_sync() or []
+        areas = DryingArea.select().order_by(DryingArea.id).run_sync() or []
+        racks = DryingRack.select().order_by(DryingRack.id).run_sync() or []
+        return render(
+            request, "stock_checks/form.html",
+            check=None, docks=docks, areas=areas, racks=racks,
+            error="请选择码头", today=date.today().isoformat(),
+        )
+    if check_type == "晾挂区" and not area_id:
+        docks = Dock.select().order_by(Dock.name).run_sync() or []
+        areas = DryingArea.select().order_by(DryingArea.id).run_sync() or []
+        racks = DryingRack.select().order_by(DryingRack.id).run_sync() or []
+        return render(
+            request, "stock_checks/form.html",
+            check=None, docks=docks, areas=areas, racks=racks,
+            error="请选择晾挂区", today=date.today().isoformat(),
+        )
+    if check_type == "晾挂位" and not rack_id:
+        docks = Dock.select().order_by(Dock.name).run_sync() or []
+        areas = DryingArea.select().order_by(DryingArea.id).run_sync() or []
+        racks = DryingRack.select().order_by(DryingRack.id).run_sync() or []
+        return render(
+            request, "stock_checks/form.html",
+            check=None, docks=docks, areas=areas, racks=racks,
+            error="请选择晾挂位", today=date.today().isoformat(),
+        )
+    check_date_str = data.get("check_date", "").strip()
+    operator = data.get("operator", "").strip() or (request.user.get("username", "") if hasattr(request, "user") else "")
+    jackets = get_jackets_for_check(check_type, dock_id, area_id, rack_id)
+    stock_check = StockCheck(
+        check_type=check_type,
+        dock=int(dock_id) if dock_id else None,
+        drying_area=int(area_id) if area_id else None,
+        drying_rack=int(rack_id) if rack_id else None,
+        check_date=date.fromisoformat(check_date_str) if check_date_str else date.today(),
+        operator=operator,
+        status="待盘点",
+        expected_count=len(jackets),
+        remark=data.get("remark", "").strip() or None,
+    )
+    stock_check.save().run_sync()
+    for jacket in jackets:
+        expected_loc = build_jacket_expected_location(jacket["id"])
+        item = StockCheckItem(
+            stock_check=stock_check.id,
+            life_jacket=jacket["id"],
+            expected_status=jacket["status"],
+            expected_location=expected_loc,
+            actual_found="是",
+        )
+        item.save().run_sync()
+    return redirect(f"/stock-checks/{stock_check.id}")
+
+
+@app.router.get("/stock-checks/{check_id}")
+@require_auth
+async def stock_check_detail(request: Request, check_id: int):
+    check = StockCheck.select(
+        StockCheck.all_columns(),
+        StockCheck.dock.name.as_alias("dock_name"),
+        StockCheck.drying_area.name.as_alias("area_name"),
+        StockCheck.drying_rack.rack_code.as_alias("rack_code"),
+    ).where(StockCheck.id == check_id).first().run_sync()
+    if not check:
+        return redirect("/stock-checks?error=盘点记录不存在")
+    items = StockCheckItem.select(
+        StockCheckItem.all_columns(),
+        StockCheckItem.life_jacket.jacket_code.as_alias("jacket_code"),
+        StockCheckItem.life_jacket.size.as_alias("size"),
+    ).where(StockCheckItem.stock_check == check_id).order_by(StockCheckItem.life_jacket.jacket_code).run_sync() or []
+    discrepancies = StockCheckDiscrepancy.select(
+        StockCheckDiscrepancy.all_columns(),
+        StockCheckDiscrepancy.life_jacket.jacket_code.as_alias("jacket_code"),
+    ).where(StockCheckDiscrepancy.stock_check == check_id).order_by(StockCheckDiscrepancy.id).run_sync() or []
+    return render(
+        request,
+        "stock_checks/detail.html",
+        check=check,
+        items=items,
+        discrepancies=discrepancies,
+    )
+
+
+@app.router.post("/stock-checks/{check_id}/submit")
+@require_auth
+async def stock_check_submit(request: Request, check_id: int):
+    data = await get_form_data(request)
+    check = StockCheck.select().where(StockCheck.id == check_id).first().run_sync()
+    if not check:
+        return redirect("/stock-checks?error=盘点记录不存在")
+    items = StockCheckItem.select(
+        StockCheckItem.all_columns(),
+        StockCheckItem.life_jacket.jacket_code.as_alias("jacket_code"),
+        StockCheckItem.life_jacket.status.as_alias("jacket_status"),
+    ).where(StockCheckItem.stock_check == check_id).run_sync() or []
+    item_id_list = [str(it["id"]) for it in items]
+    for item in items:
+        iid = str(item["id"])
+        actual_found = data.get(f"actual_found_{iid}", "是")
+        actual_status = data.get(f"actual_status_{iid}", "").strip() or None
+        actual_location = data.get(f"actual_location_{iid}", "").strip() or None
+        physical_condition = data.get(f"physical_condition_{iid}", "").strip() or None
+        remark = data.get(f"remark_{iid}", "").strip() or None
+        StockCheckItem.update({
+            StockCheckItem.actual_found: actual_found,
+            StockCheckItem.actual_status: actual_status,
+            StockCheckItem.actual_location: actual_location,
+            StockCheckItem.physical_condition: physical_condition,
+            StockCheckItem.remark: remark,
+        }).where(StockCheckItem.id == item["id"]).run_sync()
+    StockCheckDiscrepancy.delete().where(StockCheckDiscrepancy.stock_check == check_id).run_sync()
+    all_items = StockCheckItem.select(
+        StockCheckItem.all_columns(),
+        StockCheckItem.life_jacket.jacket_code.as_alias("jacket_code"),
+    ).where(StockCheckItem.stock_check == check_id).run_sync() or []
+    missing_items = [it for it in all_items if it["actual_found"] == "否"]
+    for it in missing_items:
+        d = StockCheckDiscrepancy(
+            stock_check=check_id,
+            life_jacket=it["life_jacket"],
+            discrepancy_type="缺失",
+            description=f"救生衣 {it['jacket_code']} 系统有记录但实际盘点未找到",
+            expected_value="应在库",
+            actual_value="未找到",
+            status="待处理",
+        )
+        d.save().run_sync()
+    for it in all_items:
+        if it["actual_found"] != "是":
+            continue
+        if it["actual_status"] and it["actual_status"] != it["expected_status"]:
+            d = StockCheckDiscrepancy(
+                stock_check=check_id,
+                life_jacket=it["life_jacket"],
+                discrepancy_type="状态不一致",
+                description=f"救生衣 {it['jacket_code']} 状态不一致",
+                expected_value=it["expected_status"],
+                actual_value=it["actual_status"],
+                status="待处理",
+            )
+            d.save().run_sync()
+        if it["actual_location"] and it["expected_location"] and it["actual_location"].strip() != it["expected_location"].strip():
+            d = StockCheckDiscrepancy(
+                stock_check=check_id,
+                life_jacket=it["life_jacket"],
+                discrepancy_type="错放",
+                description=f"救生衣 {it['jacket_code']} 存放位置不一致",
+                expected_value=it["expected_location"],
+                actual_value=it["actual_location"],
+                status="待处理",
+            )
+            d.save().run_sync()
+    actual_stock_count_str = data.get("actual_stock_count", "").strip()
+    actual_rack_count_str = data.get("actual_rack_count", "").strip()
+    actual_stock_count = int(actual_stock_count_str) if actual_stock_count_str else None
+    actual_rack_count = int(actual_rack_count_str) if actual_rack_count_str else None
+    if actual_stock_count is not None and actual_stock_count != check["expected_count"]:
+        d = StockCheckDiscrepancy(
+            stock_check=check_id,
+            life_jacket=None,
+            discrepancy_type="数量不符",
+            description=f"盘点总数量与系统预期不符",
+            expected_value=f"预期 {check['expected_count']} 件",
+            actual_value=f"实际 {actual_stock_count} 件",
+            status="待处理",
+        )
+        d.save().run_sync()
+    StockCheck.update({
+        StockCheck.status: "已盘点",
+        StockCheck.actual_stock_count: actual_stock_count,
+        StockCheck.actual_rack_count: actual_rack_count,
+    }).where(StockCheck.id == check_id).run_sync()
+    return redirect(f"/stock-checks/{check_id}")
+
+
+@app.router.get("/stock-discrepancies")
+@require_auth
+async def stock_discrepancies_list(request: Request):
+    status = request.query.get("status", [""])[0]
+    discrepancy_type = request.query.get("discrepancy_type", [""])[0]
+    error = request.query.get("error", [""])[0]
+    success = request.query.get("success", [""])[0]
+    q = StockCheckDiscrepancy.select(
+        StockCheckDiscrepancy.all_columns(),
+        StockCheckDiscrepancy.life_jacket.jacket_code.as_alias("jacket_code"),
+        StockCheckDiscrepancy.stock_check.check_type.as_alias("check_type"),
+        StockCheckDiscrepancy.stock_check.check_date.as_alias("check_date"),
+    )
+    if status:
+        q = q.where(StockCheckDiscrepancy.status == status)
+    if discrepancy_type:
+        q = q.where(StockCheckDiscrepancy.discrepancy_type == discrepancy_type)
+    discrepancies = q.order_by(StockCheckDiscrepancy.id, ascending=False).run_sync() or []
+    return render(
+        request,
+        "stock_checks/discrepancies.html",
+        discrepancies=discrepancies,
+        status=status,
+        discrepancy_type=discrepancy_type,
+        error=error,
+        success=success,
+    )
+
+
+@app.router.get("/stock-discrepancies/{discrepancy_id}/handle")
+@require_auth
+async def stock_discrepancy_handle_form(request: Request, discrepancy_id: int):
+    discrepancy = StockCheckDiscrepancy.select(
+        StockCheckDiscrepancy.all_columns(),
+        StockCheckDiscrepancy.life_jacket.jacket_code.as_alias("jacket_code"),
+        StockCheckDiscrepancy.stock_check.check_type.as_alias("check_type"),
+        StockCheckDiscrepancy.stock_check.check_date.as_alias("check_date"),
+    ).where(StockCheckDiscrepancy.id == discrepancy_id).first().run_sync()
+    if not discrepancy:
+        return redirect("/stock-discrepancies?error=差异记录不存在")
+    jackets = LifeJacket.select().order_by(LifeJacket.jacket_code).run_sync() or []
+    return render(
+        request,
+        "stock_checks/handle_discrepancy.html",
+        discrepancy=discrepancy,
+        jackets=jackets,
+    )
+
+
+@app.router.post("/stock-discrepancies/{discrepancy_id}/handle")
+@require_auth
+async def stock_discrepancy_handle(request: Request, discrepancy_id: int):
+    data = await get_form_data(request)
+    discrepancy = StockCheckDiscrepancy.select().where(StockCheckDiscrepancy.id == discrepancy_id).first().run_sync()
+    if not discrepancy:
+        return redirect("/stock-discrepancies?error=差异记录不存在")
+    new_status = data.get("status", "已处理").strip() or "已处理"
+    handler = data.get("handler", "").strip() or (request.user.get("username", "") if hasattr(request, "user") else "")
+    handle_remark = data.get("handle_remark", "").strip() or None
+    update_jacket_status = data.get("update_jacket_status", "").strip() or None
+    StockCheckDiscrepancy.update({
+        StockCheckDiscrepancy.status: new_status,
+        StockCheckDiscrepancy.handler: handler,
+        StockCheckDiscrepancy.handle_remark: handle_remark,
+        StockCheckDiscrepancy.handle_date: date.today(),
+    }).where(StockCheckDiscrepancy.id == discrepancy_id).run_sync()
+    if discrepancy["life_jacket"] and update_jacket_status:
+        LifeJacket.update({LifeJacket.status: update_jacket_status}).where(LifeJacket.id == discrepancy["life_jacket"]).run_sync()
+    return redirect("/stock-discrepancies?success=差异已处理")
 
 
 if __name__ == "__main__":
