@@ -11,6 +11,12 @@
     </div>
 </div>
 
+{% if error %}
+<div class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg mb-4">
+    <i class="ri-error-warning-line mr-1"></i>{{ error }}
+</div>
+{% endif %}
+
 <div class="bg-white rounded-xl shadow p-5 mb-6">
     <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm mb-4">
         <div>
@@ -69,9 +75,9 @@
     </h2>
     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
         {% for d in discrepancies %}
-        <div class="bg-white rounded-lg shadow-sm p-4 border-l-4 {% if d.discrepancy_type == '缺失' %}border-red-500{% elif d.discrepancy_type == '错放' %}border-orange-500{% elif d.discrepancy_type == '状态不一致' %}border-amber-500{% elif d.discrepancy_type == '数量不符' %}border-purple-500{% endif %}">
+        <div class="bg-white rounded-lg shadow-sm p-4 border-l-4 {% if d.discrepancy_type == '缺失' %}border-red-500{% elif d.discrepancy_type == '错放' %}border-orange-500{% elif d.discrepancy_type == '状态不一致' %}border-amber-500{% elif d.discrepancy_type == '数量不符' %}border-purple-500{% elif d.discrepancy_type == '多出' %}border-emerald-500{% endif %}">
             <div class="flex items-start justify-between mb-2">
-                <span class="px-2 py-0.5 rounded text-xs font-bold {% if d.discrepancy_type == '缺失' %}bg-red-100 text-red-700{% elif d.discrepancy_type == '错放' %}bg-orange-100 text-orange-700{% elif d.discrepancy_type == '状态不一致' %}bg-amber-100 text-amber-700{% elif d.discrepancy_type == '数量不符' %}bg-purple-100 text-purple-700{% endif %}">
+                <span class="px-2 py-0.5 rounded text-xs font-bold {% if d.discrepancy_type == '缺失' %}bg-red-100 text-red-700{% elif d.discrepancy_type == '错放' %}bg-orange-100 text-orange-700{% elif d.discrepancy_type == '状态不一致' %}bg-amber-100 text-amber-700{% elif d.discrepancy_type == '数量不符' %}bg-purple-100 text-purple-700{% elif d.discrepancy_type == '多出' %}bg-emerald-100 text-emerald-700{% endif %}">
                     {{ d.discrepancy_type }}
                 </span>
                 {% if d.status == "待处理" %}
@@ -98,11 +104,11 @@
 </div>
 {% endif %}
 
-<form method="post" action="/stock-checks/{{ check.id }}/submit">
+<form method="post" action="/stock-checks/{{ check.id }}/submit" id="stockCheckForm" onsubmit="return validateStockCheck();">
     <div class="bg-white rounded-xl shadow p-5 mb-6">
         <h2 class="text-lg font-bold text-gray-800 mb-4 flex items-center">
             <i class="ri-checkbox-circle-line text-blue-600 mr-2"></i>救生衣盘点明细
-            <span class="ml-2 text-xs text-gray-500 font-normal">共 {{ items|length }} 条记录</span>
+            <span class="ml-2 text-xs text-gray-500 font-normal">共 {{ items|length }} 条系统记录，<span class="text-red-600 font-bold">请逐条确认是否找到</span></span>
         </h2>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
             <div>
@@ -123,7 +129,7 @@
                         <th class="py-3 px-3">尺码</th>
                         <th class="py-3 px-3">系统状态</th>
                         <th class="py-3 px-3">系统位置</th>
-                        <th class="py-3 px-3">是否找到</th>
+                        <th class="py-3 px-3 text-red-600 font-bold">是否找到 *</th>
                         <th class="py-3 px-3">实际状态</th>
                         <th class="py-3 px-3">实际位置</th>
                         <th class="py-3 px-3">实物状态</th>
@@ -132,13 +138,15 @@
                 </thead>
                 <tbody>
                     {% for it in items %}
+                    {% if not it.is_extra %}
                     <tr class="border-t border-gray-100">
                         <td class="py-3 px-3 font-mono font-medium text-blue-600">{{ it.jacket_code }}</td>
                         <td class="py-3 px-3 text-gray-700">{{ it.size or '-' }}</td>
                         <td class="py-3 px-3 text-gray-700">{{ it.expected_status or '-' }}</td>
                         <td class="py-3 px-3 text-gray-600 text-xs">{{ it.expected_location or '-' }}</td>
                         <td class="py-3 px-3">
-                            <select name="actual_found_{{ it.id }}" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                            <select name="actual_found_{{ it.id }}" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none actual-found-select {% if not it.actual_found %}border-red-400 bg-red-50{% endif %}">
+                                <option value="">-- 请确认 --</option>
                                 <option value="是" {% if it.actual_found == "是" %}selected{% endif %}>是</option>
                                 <option value="否" {% if it.actual_found == "否" %}selected{% endif %}>否</option>
                             </select>
@@ -169,6 +177,7 @@
                             <input type="text" name="remark_{{ it.id }}" value="{{ it.remark or '' }}" placeholder="备注" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
                         </td>
                     </tr>
+                    {% endif %}
                     {% endfor %}
                 </tbody>
             </table>
@@ -178,6 +187,71 @@
         {% endif %}
     </div>
 
+    <div class="bg-white rounded-xl shadow p-5 mb-6" id="extraJacketsSection">
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="text-lg font-bold text-gray-800 flex items-center">
+                <i class="ri-add-circle-line text-emerald-600 mr-2"></i>多出来的衣服（盘点中发现的额外救生衣）
+            </h2>
+            <button type="button" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg transition text-sm" onclick="addExtraJacketRow();">
+                <i class="ri-add-line mr-1"></i>添加一条
+            </button>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm" id="extraJacketsTable">
+                <thead class="bg-emerald-50">
+                    <tr class="text-left text-gray-600">
+                        <th class="py-3 px-3">救生衣编号 *</th>
+                        <th class="py-3 px-3">实际状态</th>
+                        <th class="py-3 px-3">实际位置</th>
+                        <th class="py-3 px-3">实物状态</th>
+                        <th class="py-3 px-3">备注</th>
+                        <th class="py-3 px-3">操作</th>
+                    </tr>
+                </thead>
+                <tbody id="extraJacketsBody">
+                    {% for it in items %}
+                    {% if it.is_extra %}
+                    <tr class="border-t border-gray-100 extra-row">
+                        <td class="py-3 px-3">
+                            <input type="text" name="extra_code[]" value="{{ it.extra_jacket_code or '' }}" placeholder="救生衣编号" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none font-mono">
+                        </td>
+                        <td class="py-3 px-3">
+                            <select name="extra_status[]" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+                                <option value="">（请选择）</option>
+                                <option value="在库" {% if it.actual_status == "在库" %}selected{% endif %}>在库</option>
+                                <option value="已发放" {% if it.actual_status == "已发放" %}selected{% endif %}>已发放</option>
+                                <option value="晾挂中" {% if it.actual_status == "晾挂中" %}selected{% endif %}>晾挂中</option>
+                                <option value="已损坏" {% if it.actual_status == "已损坏" %}selected{% endif %}>已损坏</option>
+                            </select>
+                        </td>
+                        <td class="py-3 px-3">
+                            <input type="text" name="extra_location[]" value="{{ it.actual_location or '' }}" placeholder="实际位置" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+                        </td>
+                        <td class="py-3 px-3">
+                            <select name="extra_condition[]" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+                                <option value="">（未填写）</option>
+                                <option value="完好" {% if it.physical_condition == "完好" %}selected{% endif %}>完好</option>
+                                <option value="轻微脏污" {% if it.physical_condition == "轻微脏污" %}selected{% endif %}>轻微脏污</option>
+                                <option value="需清洗" {% if it.physical_condition == "需清洗" %}selected{% endif %}>需清洗</option>
+                                <option value="轻微破损" {% if it.physical_condition == "轻微破损" %}selected{% endif %}>轻微破损</option>
+                                <option value="严重破损" {% if it.physical_condition == "严重破损" %}selected{% endif %}>严重破损</option>
+                            </select>
+                        </td>
+                        <td class="py-3 px-3">
+                            <input type="text" name="extra_remark[]" value="{{ it.remark or '' }}" placeholder="备注" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+                        </td>
+                        <td class="py-3 px-3">
+                            <button type="button" class="text-red-600 hover:text-red-800 text-sm" onclick="removeExtraRow(this);"><i class="ri-delete-bin-line mr-1"></i>删除</button>
+                        </td>
+                    </tr>
+                    {% endif %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="text-xs text-gray-500 mt-2" id="extraEmptyHint" style="display:none;">暂无额外救生衣，点击上方"添加一条"按钮记录盘点中发现的额外衣服</p>
+    </div>
+
     <div class="flex gap-3">
         <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-lg shadow transition"><i class="ri-save-line mr-1"></i>
             {% if check.status == "已盘点" %}重新提交盘点结果{% else %}提交盘点结果{% endif %}
@@ -185,4 +259,85 @@
         <a href="/stock-checks" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-6 py-2.5 rounded-lg transition">取消</a>
     </div>
 </form>
+
+<script>
+function addExtraJacketRow() {
+    var tbody = document.getElementById('extraJacketsBody');
+    var tr = document.createElement('tr');
+    tr.className = 'border-t border-gray-100 extra-row';
+    tr.innerHTML = `
+        <td class="py-3 px-3">
+            <input type="text" name="extra_code[]" value="" placeholder="救生衣编号" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none font-mono">
+        </td>
+        <td class="py-3 px-3">
+            <select name="extra_status[]" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+                <option value="">（请选择）</option>
+                <option value="在库">在库</option>
+                <option value="已发放">已发放</option>
+                <option value="晾挂中">晾挂中</option>
+                <option value="已损坏">已损坏</option>
+            </select>
+        </td>
+        <td class="py-3 px-3">
+            <input type="text" name="extra_location[]" value="" placeholder="实际位置" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+        </td>
+        <td class="py-3 px-3">
+            <select name="extra_condition[]" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+                <option value="">（未填写）</option>
+                <option value="完好">完好</option>
+                <option value="轻微脏污">轻微脏污</option>
+                <option value="需清洗">需清洗</option>
+                <option value="轻微破损">轻微破损</option>
+                <option value="严重破损">严重破损</option>
+            </select>
+        </td>
+        <td class="py-3 px-3">
+            <input type="text" name="extra_remark[]" value="" placeholder="备注" class="w-full px-2 py-1.5 border border-gray-300 rounded text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+        </td>
+        <td class="py-3 px-3">
+            <button type="button" class="text-red-600 hover:text-red-800 text-sm" onclick="removeExtraRow(this);"><i class="ri-delete-bin-line mr-1"></i>删除</button>
+        </td>
+    `;
+    tbody.appendChild(tr);
+    updateExtraEmptyHint();
+}
+
+function removeExtraRow(btn) {
+    btn.closest('tr').remove();
+    updateExtraEmptyHint();
+}
+
+function updateExtraEmptyHint() {
+    var rows = document.querySelectorAll('#extraJacketsBody tr.extra-row');
+    var hint = document.getElementById('extraEmptyHint');
+    if (rows.length === 0) {
+        hint.style.display = 'block';
+    } else {
+        hint.style.display = 'none';
+    }
+}
+
+function validateStockCheck() {
+    var selects = document.querySelectorAll('.actual-found-select');
+    var unconfirmed = [];
+    for (var i = 0; i < selects.length; i++) {
+        if (!selects[i].value) {
+            unconfirmed.push(selects[i]);
+            selects[i].classList.add('border-red-500', 'bg-red-50');
+        } else {
+            selects[i].classList.remove('border-red-500', 'bg-red-50');
+        }
+    }
+    if (unconfirmed.length > 0) {
+        alert('还有 ' + unconfirmed.length + ' 件救生衣的"是否找到"未确认，请逐条选择是/否后再提交！');
+        if (unconfirmed[0].scrollIntoView) {
+            unconfirmed[0].scrollIntoView({behavior: 'smooth', block: 'center'});
+        }
+        return false;
+    }
+    return true;
+}
+
+updateExtraEmptyHint();
+</script>
 {% endblock %}
