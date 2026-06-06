@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}{% if jacket %}编辑救生衣{% else %}新增救生衣{% endif %}{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <h1 class="text-2xl font-bold text-gray-800"><i class="ri-shield-star-line text-blue-600 mr-2"></i>{% if jacket %}编辑救生衣{% else %}新增救生衣{% endif %}</h1>
+    <a href="/life-jackets" class="text-gray-600 hover:text-gray-800"><i class="ri-arrow-left-line mr-1"></i>返回</a>
+</div>
+<div class="bg-white rounded-xl shadow p-6 max-w-2xl">
+    {% if error %}
+    <div class="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg">
+        <i class="ri-error-warning-line mr-2"></i>{{ error }}
+    </div>
+    {% endif %}
+    <form method="post" action="{% if jacket %}/life-jackets/{{ jacket.id }}/edit{% else %}/life-jackets/create{% endif %}">
+        <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-700 mb-1">救生衣编号 <span class="text-red-500">*</span></label>
+            <input type="text" name="jacket_code" value="{{ jacket.jacket_code if jacket else '' }}" required class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" placeholder="如：JSY-2024-001">
+        </div>
+        <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-700 mb-1">尺码 <span class="text-red-500">*</span></label>
+            <select name="size" required class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                <option value="">-- 请选择尺码 --</option>
+                <option value="XS" {% if jacket and jacket.size == "XS" %}selected{% endif %}>XS (儿童)</option>
+                <option value="S" {% if jacket and jacket.size == "S" %}selected{% endif %}>S (小号)</option>
+                <option value="M" {% if jacket and jacket.size == "M" %}selected{% endif %}>M (中号)</option>
+                <option value="L" {% if jacket and jacket.size == "L" %}selected{% endif %}>L (大号)</option>
+                <option value="XL" {% if jacket and jacket.size == "XL" %}selected{% endif %}>XL (加大)</option>
+                <option value="XXL" {% if jacket and jacket.size == "XXL" %}selected{% endif %}>XXL (特大)</option>
+            </select>
+        </div>
+        <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-700 mb-1">所属码头</label>
+            <select name="dock_id" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                <option value="">-- 请选择码头 --</option>
+                {% for dock in docks %}
+                <option value="{{ dock.id }}" {% if jacket and jacket.dock == dock.id %}selected{% endif %}>{{ dock.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-700 mb-1">状态</label>
+            <select name="status" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                <option value="在库" {% if jacket and jacket.status == "在库" %}selected{% endif %}>在库</option>
+                <option value="已发放" {% if jacket and jacket.status == "已发放" %}selected{% endif %}>已发放</option>
+                <option value="晾挂中" {% if jacket and jacket.status == "晾挂中" %}selected{% endif %}>晾挂中</option>
+                <option value="已损坏" {% if jacket and jacket.status == "已损坏" %}selected{% endif %}>已损坏</option>
+            </select>
+        </div>
+        <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-700 mb-1">最近清洗日期</label>
+            <input type="date" name="last_clean_date" value="{{ jacket.last_clean_date if jacket and jacket.last_clean_date else '' }}" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+        </div>
+        <div class="mb-6">
+            <label class="block text-sm font-medium text-gray-700 mb-1">责任人</label>
+            <input type="text" name="responsible_person" value="{{ jacket.responsible_person if jacket and jacket.responsible_person else '' }}" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" placeholder="请输入责任人">
+        </div>
+        <div class="flex gap-3">
+            <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-lg shadow transition"><i class="ri-save-line mr-1"></i>保存</button>
+            <a href="/life-jackets" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-6 py-2.5 rounded-lg transition">取消</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

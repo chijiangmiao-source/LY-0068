@@ -1,0 +1,914 @@
+import os
+import json
+from datetime import date, datetime, timedelta
+from collections import defaultdict
+
+from blacksheep import Application, Request, Response, redirect, json as json_response, Cookie
+from blacksheep.server.responses import html, file
+from blacksheep.server.files import FilesHandler
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from config import SESSION_COOKIE_NAME
+
+from auth import create_session, get_current_user, require_auth
+from tables import User, Dock, DryingArea, DryingRack, LifeJacket
+from tables import DistributionRecord, RecoveryRecord, DryingRecord, DamageReport
+
+
+app = Application(show_error_details=True)
+
+current_dir = os.path.dirname(os.path.abspath(__file__))
+templates_dir = os.path.join(current_dir, "templates")
+static_dir = os.path.join(current_dir, "static")
+
+jinja_env = Environment(
+    loader=FileSystemLoader(templates_dir),
+    autoescape=select_autoescape(["html", "xml"]),
+)
+
+if not os.path.exists(static_dir):
+    os.makedirs(static_dir, exist_ok=True)
+
+try:
+    app.files_handler.serve_files("static", static_dir)
+except Exception:
+    pass
+
+
+def render(request: Request, template_name: str, **context) -> Response:
+    user = get_current_user(request)
+    context["current_user"] = user
+    view = jinja_env.get_template(template_name)
+    return html(view.render(**context))
+
+
+async def get_form_data(request: Request) -> dict:
+    form = await request.form()
+    if form is None:
+        return {}
+    result = {}
+    for key in form:
+        value = form.get(key)
+        if isinstance(value, list) and len(value) == 1:
+            result[key] = value[0]
+        else:
+            result[key] = value
+    return result
+
+
+@app.router.get("/login")
+async def login_page(request: Request):
+    return render(request, "login.html")
+
+
+@app.router.post("/login")
+async def login_submit(request: Request):
+    data = await get_form_data(request)
+    username = data.get("username", "").strip()
+    password = data.get("password", "")
+
+    user = User.select().where(User.username == username).first().run_sync()
+    if not user:
+        return render(request, "login.html", error="用户名或密码错误")
+
+    user_obj = User(**user)
+    if not user_obj.check_password(password):
+        return render(request, "login.html", error="用户名或密码错误")
+
+    if not user.get("is_active", True):
+        return render(request, "login.html", error="账户已被禁用")
+
+    session = create_session(user["id"], user["username"])
+    response = redirect("/")
+    cookie = Cookie(SESSION_COOKIE_NAME, session)
+    cookie.path = "/"
+    cookie.http_only = True
+    cookie.max_age = 86400
+    response.set_cookie(cookie)
+    return response
+
+
+@app.router.get("/logout")
+async def logout(request: Request):
+    response = redirect("/login")
+    cookie = Cookie(SESSION_COOKIE_NAME, "")
+    cookie.path = "/"
+    cookie.max_age = 0
+    response.set_cookie(cookie)
+    return response
+
+
+@app.router.get("/")
+@require_auth
+async def dashboard(request: Request):
+    total_racks = DryingRack.count().run_sync() or 0
+    rack_data = DryingRack.select().run_sync() or []
+    total_cap = sum(r["capacity"] for r in rack_data)
+    total_current = sum(r["current_count"] for r in rack_data)
+    rack_usage_rate = round((total_current / total_cap * 100), 1) if total_cap > 0 else 0
+
+    total_jackets = LifeJacket.count().run_sync() or 0
+    distributed_count = LifeJacket.count().where(LifeJacket.status == "已发放").run_sync() or 0
+    today = date.today()
+    thirty_days_ago = today - timedelta(days=30)
+    dist_30 = DistributionRecord.count().where(
+        DistributionRecord.distribute_date >= thirty_days_ago
+    ).run_sync() or 0
+    turnover_rate = round((dist_30 / total_jackets * 100), 1) if total_jackets > 0 else 0
+
+    dock_stats = []
+    docks = Dock.select().run_sync() or []
+    for dock in docks:
+        dist_count = DistributionRecord.count().where(
+            DistributionRecord.distribute_dock == dock["id"]
+        ).run_sync() or 0
+        dock_stats.append({"name": dock["name"], "count": dist_count})
+    dock_stats.sort(key=lambda x: x["count"], reverse=True)
+
+    status_stats = {
+        "在库": LifeJacket.count().where(LifeJacket.status == "在库").run_sync() or 0,
+        "已发放": LifeJacket.count().where(LifeJacket.status == "已发放").run_sync() or 0,
+        "晾挂中": LifeJacket.count().where(LifeJacket.status == "晾挂中").run_sync() or 0,
+        "已损坏": LifeJacket.count().where(LifeJacket.status == "已损坏").run_sync() or 0,
+    }
+
+    recent_distributions = (
+        DistributionRecord.select(
+            DistributionRecord.all_columns(),
+            DistributionRecord.life_jacket.jacket_code.as_alias("jacket_code"),
+            DistributionRecord.distribute_dock.name.as_alias("dock_name"),
+        )
+        .order_by(DistributionRecord.id, ascending=False)
+        .limit(5)
+        .run_sync()
+    ) or []
+
+    return render(
+        request,
+        "dashboard.html",
+        total_racks=total_racks,
+        total_cap=total_cap,
+        total_current=total_current,
+        rack_usage_rate=rack_usage_rate,
+        total_jackets=total_jackets,
+        distributed_count=distributed_count,
+        turnover_rate=turnover_rate,
+        dock_stats=dock_stats,
+        status_stats=status_stats,
+        recent_distributions=recent_distributions,
+    )
+
+
+@app.router.get("/docks")
+@require_auth
+async def docks_list(request: Request):
+    query = request.query.get("q", [""])[0]
+    q = Dock.select()
+    if query:
+        q = q.where(Dock.name.ilike(f"%{query}%"))
+    docks = q.order_by(Dock.id, ascending=False).run_sync() or []
+    return render(request, "docks/list.html", docks=docks, query=query)
+
+
+@app.router.get("/docks/create")
+@require_auth
+async def dock_create_form(request: Request):
+    return render(request, "docks/form.html", dock=None)
+
+
+@app.router.post("/docks/create")
+@require_auth
+async def dock_create(request: Request):
+    data = await get_form_data(request)
+    name = data.get("name", "").strip()
+    if not name:
+        return render(request, "docks/form.html", dock=None, error="码头名称不能为空")
+    existing = Dock.select().where(Dock.name == name).first().run_sync()
+    if existing:
+        return render(request, "docks/form.html", dock=None, error="码头名称已存在")
+    dock = Dock(
+        name=name,
+        location=data.get("location", "").strip() or None,
+        description=data.get("description", "").strip() or None,
+        manager=data.get("manager", "").strip() or None,
+        phone=data.get("phone", "").strip() or None,
+    )
+    dock.save().run_sync()
+    return redirect("/docks")
+
+
+@app.router.get("/docks/{dock_id}/edit")
+@require_auth
+async def dock_edit_form(request: Request, dock_id: int):
+    dock = Dock.select().where(Dock.id == dock_id).first().run_sync()
+    if not dock:
+        return redirect("/docks")
+    return render(request, "docks/form.html", dock=dock)
+
+
+@app.router.post("/docks/{dock_id}/edit")
+@require_auth
+async def dock_edit(request: Request, dock_id: int):
+    data = await get_form_data(request)
+    dock = Dock.select().where(Dock.id == dock_id).first().run_sync()
+    if not dock:
+        return redirect("/docks")
+    name = data.get("name", "").strip()
+    if not name:
+        return render(request, "docks/form.html", dock=dock, error="码头名称不能为空")
+    existing = Dock.select().where((Dock.name == name) & (Dock.id != dock_id)).first().run_sync()
+    if existing:
+        return render(request, "docks/form.html", dock=dock, error="码头名称已存在")
+    Dock.update(
+        {
+            Dock.name: name,
+            Dock.location: data.get("location", "").strip() or None,
+            Dock.description: data.get("description", "").strip() or None,
+            Dock.manager: data.get("manager", "").strip() or None,
+            Dock.phone: data.get("phone", "").strip() or None,
+        }
+    ).where(Dock.id == dock_id).run_sync()
+    return redirect("/docks")
+
+
+@app.router.post("/docks/{dock_id}/delete")
+@require_auth
+async def dock_delete(request: Request, dock_id: int):
+    Dock.delete().where(Dock.id == dock_id).run_sync()
+    return redirect("/docks")
+
+
+@app.router.get("/drying-areas")
+@require_auth
+async def drying_areas_list(request: Request):
+    areas = (
+        DryingArea.select(
+            DryingArea.all_columns(),
+            DryingArea.dock.name.as_alias("dock_name"),
+        )
+        .order_by(DryingArea.id, ascending=False)
+        .run_sync()
+    ) or []
+    return render(request, "drying_areas/list.html", areas=areas)
+
+
+@app.router.get("/drying-areas/create")
+@require_auth
+async def drying_area_create_form(request: Request):
+    docks = Dock.select().run_sync() or []
+    return render(request, "drying_areas/form.html", area=None, docks=docks)
+
+
+@app.router.post("/drying-areas/create")
+@require_auth
+async def drying_area_create(request: Request):
+    data = await get_form_data(request)
+    name = data.get("name", "").strip()
+    if not name:
+        docks = Dock.select().run_sync() or []
+        return render(request, "drying_areas/form.html", area=None, docks=docks, error="晾挂区名称不能为空")
+    existing = DryingArea.select().where(DryingArea.name == name).first().run_sync()
+    if existing:
+        docks = Dock.select().run_sync() or []
+        return render(request, "drying_areas/form.html", area=None, docks=docks, error="晾挂区名称已存在")
+    dock_id = data.get("dock_id", "").strip()
+    area = DryingArea(
+        name=name,
+        location=data.get("location", "").strip() or None,
+        description=data.get("description", "").strip() or None,
+        dock=int(dock_id) if dock_id else None,
+    )
+    area.save().run_sync()
+    return redirect("/drying-areas")
+
+
+@app.router.get("/drying-areas/{area_id}/edit")
+@require_auth
+async def drying_area_edit_form(request: Request, area_id: int):
+    area = DryingArea.select().where(DryingArea.id == area_id).first().run_sync()
+    if not area:
+        return redirect("/drying-areas")
+    docks = Dock.select().run_sync() or []
+    return render(request, "drying_areas/form.html", area=area, docks=docks)
+
+
+@app.router.post("/drying-areas/{area_id}/edit")
+@require_auth
+async def drying_area_edit(request: Request, area_id: int):
+    data = await get_form_data(request)
+    area = DryingArea.select().where(DryingArea.id == area_id).first().run_sync()
+    if not area:
+        return redirect("/drying-areas")
+    name = data.get("name", "").strip()
+    if not name:
+        docks = Dock.select().run_sync() or []
+        return render(request, "drying_areas/form.html", area=area, docks=docks, error="晾挂区名称不能为空")
+    existing = DryingArea.select().where((DryingArea.name == name) & (DryingArea.id != area_id)).first().run_sync()
+    if existing:
+        docks = Dock.select().run_sync() or []
+        return render(request, "drying_areas/form.html", area=area, docks=docks, error="晾挂区名称已存在")
+    dock_id = data.get("dock_id", "").strip()
+    DryingArea.update(
+        {
+            DryingArea.name: name,
+            DryingArea.location: data.get("location", "").strip() or None,
+            DryingArea.description: data.get("description", "").strip() or None,
+            DryingArea.dock: int(dock_id) if dock_id else None,
+        }
+    ).where(DryingArea.id == area_id).run_sync()
+    return redirect("/drying-areas")
+
+
+@app.router.post("/drying-areas/{area_id}/delete")
+@require_auth
+async def drying_area_delete(request: Request, area_id: int):
+    DryingArea.delete().where(DryingArea.id == area_id).run_sync()
+    return redirect("/drying-areas")
+
+
+@app.router.get("/drying-racks")
+@require_auth
+async def drying_racks_list(request: Request):
+    area_id = request.query.get("area_id", [""])[0]
+    q = DryingRack.select(
+        DryingRack.all_columns(),
+        DryingRack.drying_area.name.as_alias("area_name"),
+    )
+    if area_id:
+        q = q.where(DryingRack.drying_area == int(area_id))
+    racks = q.order_by(DryingRack.id, ascending=False).run_sync() or []
+    areas = DryingArea.select().run_sync() or []
+    return render(request, "drying_racks/list.html", racks=racks, areas=areas, area_id=area_id)
+
+
+@app.router.get("/drying-racks/create")
+@require_auth
+async def drying_rack_create_form(request: Request):
+    areas = DryingArea.select().run_sync() or []
+    return render(request, "drying_racks/form.html", rack=None, areas=areas)
+
+
+@app.router.post("/drying-racks/create")
+@require_auth
+async def drying_rack_create(request: Request):
+    data = await get_form_data(request)
+    rack_code = data.get("rack_code", "").strip()
+    if not rack_code:
+        areas = DryingArea.select().run_sync() or []
+        return render(request, "drying_racks/form.html", rack=None, areas=areas, error="挂位编号不能为空")
+    existing = DryingRack.select().where(DryingRack.rack_code == rack_code).first().run_sync()
+    if existing:
+        areas = DryingArea.select().run_sync() or []
+        return render(request, "drying_racks/form.html", rack=None, areas=areas, error="挂位编号已存在")
+    capacity = int(data.get("capacity", "10") or "10")
+    current_count = int(data.get("current_count", "0") or "0")
+    if current_count > capacity:
+        areas = DryingArea.select().run_sync() or []
+        return render(request, "drying_racks/form.html", rack=None, areas=areas, error="当前数量不能超过容量")
+    area_id = data.get("drying_area", "").strip()
+    rack = DryingRack(
+        rack_code=rack_code,
+        drying_area=int(area_id) if area_id else None,
+        capacity=capacity,
+        current_count=current_count,
+        status=data.get("status", "正常").strip() or "正常",
+    )
+    rack.save().run_sync()
+    return redirect("/drying-racks")
+
+
+@app.router.get("/drying-racks/{rack_id}/edit")
+@require_auth
+async def drying_rack_edit_form(request: Request, rack_id: int):
+    rack = DryingRack.select().where(DryingRack.id == rack_id).first().run_sync()
+    if not rack:
+        return redirect("/drying-racks")
+    areas = DryingArea.select().run_sync() or []
+    return render(request, "drying_racks/form.html", rack=rack, areas=areas)
+
+
+@app.router.post("/drying-racks/{rack_id}/edit")
+@require_auth
+async def drying_rack_edit(request: Request, rack_id: int):
+    data = await get_form_data(request)
+    rack = DryingRack.select().where(DryingRack.id == rack_id).first().run_sync()
+    if not rack:
+        return redirect("/drying-racks")
+    rack_code = data.get("rack_code", "").strip()
+    if not rack_code:
+        areas = DryingArea.select().run_sync() or []
+        return render(request, "drying_racks/form.html", rack=rack, areas=areas, error="挂位编号不能为空")
+    existing = DryingRack.select().where((DryingRack.rack_code == rack_code) & (DryingRack.id != rack_id)).first().run_sync()
+    if existing:
+        areas = DryingArea.select().run_sync() or []
+        return render(request, "drying_racks/form.html", rack=rack, areas=areas, error="挂位编号已存在")
+    capacity = int(data.get("capacity", "10") or "10")
+    current_count = int(data.get("current_count", "0") or "0")
+    if current_count > capacity:
+        areas = DryingArea.select().run_sync() or []
+        return render(request, "drying_racks/form.html", rack=rack, areas=areas, error="当前数量不能超过容量")
+    area_id = data.get("drying_area", "").strip()
+    DryingRack.update(
+        {
+            DryingRack.rack_code: rack_code,
+            DryingRack.drying_area: int(area_id) if area_id else None,
+            DryingRack.capacity: capacity,
+            DryingRack.current_count: current_count,
+            DryingRack.status: data.get("status", "正常").strip() or "正常",
+        }
+    ).where(DryingRack.id == rack_id).run_sync()
+    return redirect("/drying-racks")
+
+
+@app.router.post("/drying-racks/{rack_id}/delete")
+@require_auth
+async def drying_rack_delete(request: Request, rack_id: int):
+    DryingRack.delete().where(DryingRack.id == rack_id).run_sync()
+    return redirect("/drying-racks")
+
+
+@app.router.get("/life-jackets")
+@require_auth
+async def life_jackets_list(request: Request):
+    query = request.query.get("q", [""])[0]
+    status = request.query.get("status", [""])[0]
+    dock_id = request.query.get("dock_id", [""])[0]
+    q = LifeJacket.select(
+        LifeJacket.all_columns(),
+        LifeJacket.dock.name.as_alias("dock_name"),
+    )
+    if query:
+        q = q.where(LifeJacket.jacket_code.ilike(f"%{query}%"))
+    if status:
+        q = q.where(LifeJacket.status == status)
+    if dock_id:
+        q = q.where(LifeJacket.dock == int(dock_id))
+    jackets = q.order_by(LifeJacket.id, ascending=False).run_sync() or []
+    docks = Dock.select().run_sync() or []
+    return render(
+        request,
+        "life_jackets/list.html",
+        jackets=jackets,
+        docks=docks,
+        query=query,
+        status=status,
+        dock_id=dock_id,
+    )
+
+
+@app.router.get("/life-jackets/create")
+@require_auth
+async def life_jacket_create_form(request: Request):
+    docks = Dock.select().run_sync() or []
+    return render(request, "life_jackets/form.html", jacket=None, docks=docks)
+
+
+@app.router.post("/life-jackets/create")
+@require_auth
+async def life_jacket_create(request: Request):
+    data = await get_form_data(request)
+    jacket_code = data.get("jacket_code", "").strip()
+    if not jacket_code:
+        docks = Dock.select().run_sync() or []
+        return render(request, "life_jackets/form.html", jacket=None, docks=docks, error="救生衣编号不能为空")
+    existing = LifeJacket.select().where(LifeJacket.jacket_code == jacket_code).first().run_sync()
+    if existing:
+        docks = Dock.select().run_sync() or []
+        return render(request, "life_jackets/form.html", jacket=None, docks=docks, error="救生衣编号已存在")
+    size = data.get("size", "").strip()
+    if not size:
+        docks = Dock.select().run_sync() or []
+        return render(request, "life_jackets/form.html", jacket=None, docks=docks, error="尺码不能为空")
+    dock_id = data.get("dock_id", "").strip()
+    clean_date = data.get("last_clean_date", "").strip()
+    jacket = LifeJacket(
+        jacket_code=jacket_code,
+        size=size,
+        dock=int(dock_id) if dock_id else None,
+        status=data.get("status", "在库").strip() or "在库",
+        last_clean_date=date.fromisoformat(clean_date) if clean_date else None,
+        responsible_person=data.get("responsible_person", "").strip() or None,
+    )
+    jacket.save().run_sync()
+    return redirect("/life-jackets")
+
+
+@app.router.get("/life-jackets/{jacket_id}/edit")
+@require_auth
+async def life_jacket_edit_form(request: Request, jacket_id: int):
+    jacket = LifeJacket.select().where(LifeJacket.id == jacket_id).first().run_sync()
+    if not jacket:
+        return redirect("/life-jackets")
+    docks = Dock.select().run_sync() or []
+    return render(request, "life_jackets/form.html", jacket=jacket, docks=docks)
+
+
+@app.router.post("/life-jackets/{jacket_id}/edit")
+@require_auth
+async def life_jacket_edit(request: Request, jacket_id: int):
+    data = await get_form_data(request)
+    jacket = LifeJacket.select().where(LifeJacket.id == jacket_id).first().run_sync()
+    if not jacket:
+        return redirect("/life-jackets")
+    jacket_code = data.get("jacket_code", "").strip()
+    if not jacket_code:
+        docks = Dock.select().run_sync() or []
+        return render(request, "life_jackets/form.html", jacket=jacket, docks=docks, error="救生衣编号不能为空")
+    existing = LifeJacket.select().where((LifeJacket.jacket_code == jacket_code) & (LifeJacket.id != jacket_id)).first().run_sync()
+    if existing:
+        docks = Dock.select().run_sync() or []
+        return render(request, "life_jackets/form.html", jacket=jacket, docks=docks, error="救生衣编号已存在")
+    size = data.get("size", "").strip()
+    if not size:
+        docks = Dock.select().run_sync() or []
+        return render(request, "life_jackets/form.html", jacket=jacket, docks=docks, error="尺码不能为空")
+    dock_id = data.get("dock_id", "").strip()
+    clean_date = data.get("last_clean_date", "").strip()
+    LifeJacket.update(
+        {
+            LifeJacket.jacket_code: jacket_code,
+            LifeJacket.size: size,
+            LifeJacket.dock: int(dock_id) if dock_id else None,
+            LifeJacket.status: data.get("status", "在库").strip() or "在库",
+            LifeJacket.last_clean_date: date.fromisoformat(clean_date) if clean_date else None,
+            LifeJacket.responsible_person: data.get("responsible_person", "").strip() or None,
+        }
+    ).where(LifeJacket.id == jacket_id).run_sync()
+    return redirect("/life-jackets")
+
+
+@app.router.post("/life-jackets/{jacket_id}/delete")
+@require_auth
+async def life_jacket_delete(request: Request, jacket_id: int):
+    LifeJacket.delete().where(LifeJacket.id == jacket_id).run_sync()
+    return redirect("/life-jackets")
+
+
+@app.router.get("/distributions")
+@require_auth
+async def distributions_list(request: Request):
+    query = request.query.get("q", [""])[0]
+    date_from = request.query.get("date_from", [""])[0]
+    date_to = request.query.get("date_to", [""])[0]
+    q = DistributionRecord.select(
+        DistributionRecord.all_columns(),
+        DistributionRecord.life_jacket.jacket_code.as_alias("jacket_code"),
+        DistributionRecord.distribute_dock.name.as_alias("dock_name"),
+    )
+    if query:
+        q = q.where(
+            (DistributionRecord.life_jacket.jacket_code.ilike(f"%{query}%")) |
+            (DistributionRecord.recipient_name.ilike(f"%{query}%"))
+        )
+    if date_from:
+        q = q.where(DistributionRecord.distribute_date >= date.fromisoformat(date_from))
+    if date_to:
+        q = q.where(DistributionRecord.distribute_date <= date.fromisoformat(date_to))
+    records = q.order_by(DistributionRecord.id, ascending=False).run_sync() or []
+    return render(
+        request,
+        "distributions/list.html",
+        records=records,
+        query=query,
+        date_from=date_from,
+        date_to=date_to,
+    )
+
+
+@app.router.get("/distributions/create")
+@require_auth
+async def distribution_create_form(request: Request):
+    jackets = LifeJacket.select().where(LifeJacket.status == "在库").run_sync() or []
+    docks = Dock.select().run_sync() or []
+    return render(request, "distributions/form.html", record=None, jackets=jackets, docks=docks, today=date.today().isoformat())
+
+
+@app.router.post("/distributions/create")
+@require_auth
+async def distribution_create(request: Request):
+    data = await get_form_data(request)
+    jacket_id = data.get("life_jacket", "").strip()
+    if not jacket_id:
+        jackets = LifeJacket.select().where(LifeJacket.status == "在库").run_sync() or []
+        docks = Dock.select().run_sync() or []
+        return render(request, "distributions/form.html", record=None, jackets=jackets, docks=docks, error="请选择救生衣", today=date.today().isoformat())
+    jacket = LifeJacket.select().where(LifeJacket.id == int(jacket_id)).first().run_sync()
+    if not jacket:
+        jackets = LifeJacket.select().where(LifeJacket.status == "在库").run_sync() or []
+        docks = Dock.select().run_sync() or []
+        return render(request, "distributions/form.html", record=None, jackets=jackets, docks=docks, error="救生衣不存在", today=date.today().isoformat())
+    if jacket["status"] == "已发放":
+        jackets = LifeJacket.select().where(LifeJacket.status == "在库").run_sync() or []
+        docks = Dock.select().run_sync() or []
+        return render(request, "distributions/form.html", record=None, jackets=jackets, docks=docks, error="该救生衣已发放，不能重复发放", today=date.today().isoformat())
+    recipient_name = data.get("recipient_name", "").strip()
+    if not recipient_name:
+        jackets = LifeJacket.select().where(LifeJacket.status == "在库").run_sync() or []
+        docks = Dock.select().run_sync() or []
+        return render(request, "distributions/form.html", record=None, jackets=jackets, docks=docks, error="领取人姓名不能为空", today=date.today().isoformat())
+    dock_id = data.get("distribute_dock", "").strip()
+    dist_date = data.get("distribute_date", "").strip()
+    operator = data.get("operator", "").strip() or (request.user.get("username", "") if hasattr(request, "user") else "")
+    record = DistributionRecord(
+        life_jacket=int(jacket_id),
+        recipient_name=recipient_name,
+        recipient_phone=data.get("recipient_phone", "").strip() or None,
+        distribute_date=date.fromisoformat(dist_date) if dist_date else date.today(),
+        distribute_dock=int(dock_id) if dock_id else None,
+        operator=operator,
+        remark=data.get("remark", "").strip() or None,
+        is_recycled="否",
+    )
+    record.save().run_sync()
+    LifeJacket.update({LifeJacket.status: "已发放"}).where(LifeJacket.id == int(jacket_id)).run_sync()
+    return redirect("/distributions")
+
+
+@app.router.get("/recoveries")
+@require_auth
+async def recoveries_list(request: Request):
+    query = request.query.get("q", [""])[0]
+    date_from = request.query.get("date_from", [""])[0]
+    date_to = request.query.get("date_to", [""])[0]
+    q = RecoveryRecord.select(
+        RecoveryRecord.all_columns(),
+        RecoveryRecord.life_jacket.jacket_code.as_alias("jacket_code"),
+        RecoveryRecord.recovery_dock.name.as_alias("dock_name"),
+        RecoveryRecord.distribution_record.distribute_date.as_alias("dist_date"),
+    )
+    if query:
+        q = q.where(
+            (RecoveryRecord.life_jacket.jacket_code.ilike(f"%{query}%")) |
+            (RecoveryRecord.recycler.ilike(f"%{query}%"))
+        )
+    if date_from:
+        q = q.where(RecoveryRecord.recovery_date >= date.fromisoformat(date_from))
+    if date_to:
+        q = q.where(RecoveryRecord.recovery_date <= date.fromisoformat(date_to))
+    records = q.order_by(RecoveryRecord.id, ascending=False).run_sync() or []
+    return render(
+        request,
+        "recoveries/list.html",
+        records=records,
+        query=query,
+        date_from=date_from,
+        date_to=date_to,
+    )
+
+
+@app.router.get("/recoveries/create")
+@require_auth
+async def recovery_create_form(request: Request):
+    distributed = (
+        DistributionRecord.select(
+            DistributionRecord.all_columns(),
+            DistributionRecord.life_jacket.jacket_code.as_alias("jacket_code"),
+        )
+        .where(DistributionRecord.is_recycled == "否")
+        .run_sync()
+    ) or []
+    docks = Dock.select().run_sync() or []
+    return render(request, "recoveries/form.html", record=None, distributed=distributed, docks=docks, today=date.today().isoformat())
+
+
+@app.router.post("/recoveries/create")
+@require_auth
+async def recovery_create(request: Request):
+    data = await get_form_data(request)
+    dist_id = data.get("distribution_record", "").strip()
+    if not dist_id:
+        distributed = (
+            DistributionRecord.select(
+                DistributionRecord.all_columns(),
+                DistributionRecord.life_jacket.jacket_code.as_alias("jacket_code"),
+            )
+            .where(DistributionRecord.is_recycled == "否")
+            .run_sync()
+        ) or []
+        docks = Dock.select().run_sync() or []
+        return render(request, "recoveries/form.html", record=None, distributed=distributed, docks=docks, error="请选择发放记录", today=date.today().isoformat())
+    dist = DistributionRecord.select().where(DistributionRecord.id == int(dist_id)).first().run_sync()
+    if not dist:
+        distributed = (
+            DistributionRecord.select(
+                DistributionRecord.all_columns(),
+                DistributionRecord.life_jacket.jacket_code.as_alias("jacket_code"),
+            )
+            .where(DistributionRecord.is_recycled == "否")
+            .run_sync()
+        ) or []
+        docks = Dock.select().run_sync() or []
+        return render(request, "recoveries/form.html", record=None, distributed=distributed, docks=docks, error="发放记录不存在", today=date.today().isoformat())
+    rec_date_str = data.get("recovery_date", "").strip()
+    rec_date = date.fromisoformat(rec_date_str) if rec_date_str else date.today()
+    if rec_date < dist["distribute_date"]:
+        distributed = (
+            DistributionRecord.select(
+                DistributionRecord.all_columns(),
+                DistributionRecord.life_jacket.jacket_code.as_alias("jacket_code"),
+            )
+            .where(DistributionRecord.is_recycled == "否")
+            .run_sync()
+        ) or []
+        docks = Dock.select().run_sync() or []
+        return render(request, "recoveries/form.html", record=None, distributed=distributed, docks=docks, error="回收日期不能早于发放日期", today=date.today().isoformat())
+    dock_id = data.get("recovery_dock", "").strip()
+    recycler = data.get("recycler", "").strip() or (request.user.get("username", "") if hasattr(request, "user") else "")
+    condition = data.get("condition", "完好").strip() or "完好"
+    new_status = "在库"
+    if condition == "需晾挂":
+        new_status = "在库"
+    elif condition == "损坏":
+        new_status = "已损坏"
+    record = RecoveryRecord(
+        life_jacket=dist["life_jacket"],
+        distribution_record=int(dist_id),
+        recovery_date=rec_date,
+        recovery_dock=int(dock_id) if dock_id else None,
+        recycler=recycler,
+        condition=condition,
+        remark=data.get("remark", "").strip() or None,
+    )
+    record.save().run_sync()
+    DistributionRecord.update({DistributionRecord.is_recycled: "是"}).where(DistributionRecord.id == int(dist_id)).run_sync()
+    LifeJacket.update({LifeJacket.status: new_status}).where(LifeJacket.id == dist["life_jacket"]).run_sync()
+    return redirect("/recoveries")
+
+
+@app.router.get("/drying-records")
+@require_auth
+async def drying_records_list(request: Request):
+    query = request.query.get("q", [""])[0]
+    status = request.query.get("status", [""])[0]
+    q = DryingRecord.select(
+        DryingRecord.all_columns(),
+        DryingRecord.life_jacket.jacket_code.as_alias("jacket_code"),
+        DryingRecord.drying_rack.rack_code.as_alias("rack_code"),
+    )
+    if query:
+        q = q.where(DryingRecord.life_jacket.jacket_code.ilike(f"%{query}%"))
+    if status:
+        q = q.where(DryingRecord.status == status)
+    records = q.order_by(DryingRecord.id, ascending=False).run_sync() or []
+    return render(request, "drying_records/list.html", records=records, query=query, status=status)
+
+
+@app.router.get("/drying-records/create")
+@require_auth
+async def drying_record_create_form(request: Request):
+    jackets = LifeJacket.select().where(LifeJacket.status == "在库").run_sync() or []
+    racks = DryingRack.select().where(DryingRack.current_count < DryingRack.capacity).run_sync() or []
+    return render(request, "drying_records/form.html", record=None, jackets=jackets, racks=racks, today=date.today().isoformat())
+
+
+@app.router.post("/drying-records/create")
+@require_auth
+async def drying_record_create(request: Request):
+    data = await get_form_data(request)
+    jacket_id = data.get("life_jacket", "").strip()
+    rack_id = data.get("drying_rack", "").strip()
+    if not jacket_id or not rack_id:
+        jackets = LifeJacket.select().where(LifeJacket.status == "在库").run_sync() or []
+        racks = DryingRack.select().where(DryingRack.current_count < DryingRack.capacity).run_sync() or []
+        return render(request, "drying_records/form.html", record=None, jackets=jackets, racks=racks, error="请选择救生衣和晾挂位", today=date.today().isoformat())
+    rack = DryingRack.select().where(DryingRack.id == int(rack_id)).first().run_sync()
+    if not rack:
+        jackets = LifeJacket.select().where(LifeJacket.status == "在库").run_sync() or []
+        racks = DryingRack.select().where(DryingRack.current_count < DryingRack.capacity).run_sync() or []
+        return render(request, "drying_records/form.html", record=None, jackets=jackets, racks=racks, error="晾挂位不存在", today=date.today().isoformat())
+    if rack["current_count"] >= rack["capacity"]:
+        jackets = LifeJacket.select().where(LifeJacket.status == "在库").run_sync() or []
+        racks = DryingRack.select().where(DryingRack.current_count < DryingRack.capacity).run_sync() or []
+        return render(request, "drying_records/form.html", record=None, jackets=jackets, racks=racks, error="晾挂位已满，无法继续晾挂", today=date.today().isoformat())
+    hang_date_str = data.get("hang_date", "").strip()
+    operator = data.get("operator", "").strip() or (request.user.get("username", "") if hasattr(request, "user") else "")
+    record = DryingRecord(
+        life_jacket=int(jacket_id),
+        drying_rack=int(rack_id),
+        hang_date=date.fromisoformat(hang_date_str) if hang_date_str else date.today(),
+        operator=operator,
+        status="晾挂中",
+        remark=data.get("remark", "").strip() or None,
+    )
+    record.save().run_sync()
+    DryingRack.update({DryingRack.current_count: rack["current_count"] + 1}).where(DryingRack.id == int(rack_id)).run_sync()
+    LifeJacket.update({LifeJacket.status: "晾挂中"}).where(LifeJacket.id == int(jacket_id)).run_sync()
+    return redirect("/drying-records")
+
+
+@app.router.post("/drying-records/{record_id}/take-down")
+@require_auth
+async def drying_record_take_down(request: Request, record_id: int):
+    record = DryingRecord.select().where(DryingRecord.id == record_id).first().run_sync()
+    if not record:
+        return redirect("/drying-records")
+    rack = DryingRack.select().where(DryingRack.id == record["drying_rack"]).first().run_sync()
+    DryingRecord.update(
+        {
+            DryingRecord.take_down_date: date.today(),
+            DryingRecord.status: "已下架",
+        }
+    ).where(DryingRecord.id == record_id).run_sync()
+    if rack:
+        new_count = max(0, rack["current_count"] - 1)
+        DryingRack.update({DryingRack.current_count: new_count}).where(DryingRack.id == rack["id"]).run_sync()
+    LifeJacket.update({LifeJacket.status: "在库"}).where(LifeJacket.id == record["life_jacket"]).run_sync()
+    return redirect("/drying-records")
+
+
+@app.router.get("/damage-reports")
+@require_auth
+async def damage_reports_list(request: Request):
+    query = request.query.get("q", [""])[0]
+    status = request.query.get("status", [""])[0]
+    q = DamageReport.select(
+        DamageReport.all_columns(),
+        DamageReport.life_jacket.jacket_code.as_alias("jacket_code"),
+    )
+    if query:
+        q = q.where(
+            (DamageReport.life_jacket.jacket_code.ilike(f"%{query}%")) |
+            (DamageReport.description.ilike(f"%{query}%"))
+        )
+    if status:
+        q = q.where(DamageReport.status == status)
+    reports = q.order_by(DamageReport.id, ascending=False).run_sync() or []
+    return render(request, "damage_reports/list.html", reports=reports, query=query, status=status)
+
+
+@app.router.get("/damage-reports/create")
+@require_auth
+async def damage_report_create_form(request: Request):
+    jackets = LifeJacket.select().where(LifeJacket.status != "已损坏").run_sync() or []
+    return render(request, "damage_reports/form.html", report=None, jackets=jackets, today=date.today().isoformat())
+
+
+@app.router.post("/damage-reports/create")
+@require_auth
+async def damage_report_create(request: Request):
+    data = await get_form_data(request)
+    jacket_id = data.get("life_jacket", "").strip()
+    description = data.get("description", "").strip()
+    if not jacket_id:
+        jackets = LifeJacket.select().where(LifeJacket.status != "已损坏").run_sync() or []
+        return render(request, "damage_reports/form.html", report=None, jackets=jackets, error="请选择救生衣", today=date.today().isoformat())
+    if not description:
+        jackets = LifeJacket.select().where(LifeJacket.status != "已损坏").run_sync() or []
+        return render(request, "damage_reports/form.html", report=None, jackets=jackets, error="必须填写异常说明", today=date.today().isoformat())
+    report_date_str = data.get("report_date", "").strip()
+    reporter = data.get("reporter", "").strip() or (request.user.get("username", "") if hasattr(request, "user") else "")
+    report = DamageReport(
+        life_jacket=int(jacket_id),
+        report_date=date.fromisoformat(report_date_str) if report_date_str else date.today(),
+        reporter=reporter,
+        damage_level=data.get("damage_level", "一般").strip() or "一般",
+        description=description,
+        status="待处理",
+    )
+    report.save().run_sync()
+    LifeJacket.update({LifeJacket.status: "已损坏"}).where(LifeJacket.id == int(jacket_id)).run_sync()
+    return redirect("/damage-reports")
+
+
+@app.router.get("/damage-reports/{report_id}/handle")
+@require_auth
+async def damage_report_handle_form(request: Request, report_id: int):
+    report = (
+        DamageReport.select(
+            DamageReport.all_columns(),
+            DamageReport.life_jacket.jacket_code.as_alias("jacket_code"),
+        )
+        .where(DamageReport.id == report_id)
+        .first()
+        .run_sync()
+    )
+    if not report:
+        return redirect("/damage-reports")
+    return render(request, "damage_reports/handle.html", report=report)
+
+
+@app.router.post("/damage-reports/{report_id}/handle")
+@require_auth
+async def damage_report_handle(request: Request, report_id: int):
+    data = await get_form_data(request)
+    report = DamageReport.select().where(DamageReport.id == report_id).first().run_sync()
+    if not report:
+        return redirect("/damage-reports")
+    handler = data.get("handler", "").strip() or (request.user.get("username", "") if hasattr(request, "user") else "")
+    handle_remark = data.get("handle_remark", "").strip() or None
+    new_status = data.get("status", "已处理").strip() or "已处理"
+    jacket_status = data.get("jacket_status", "").strip()
+    DamageReport.update(
+        {
+            DamageReport.status: new_status,
+            DamageReport.handler: handler,
+            DamageReport.handle_remark: handle_remark,
+        }
+    ).where(DamageReport.id == report_id).run_sync()
+    if jacket_status:
+        LifeJacket.update({LifeJacket.status: jacket_status}).where(LifeJacket.id == report["life_jacket"]).run_sync()
+    return redirect("/damage-reports")
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)

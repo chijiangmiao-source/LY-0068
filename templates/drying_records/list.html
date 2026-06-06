@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}晾挂记录{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <h1 class="text-2xl font-bold text-gray-800"><i class="ri-sun-line text-blue-600 mr-2"></i>晾挂记录</h1>
+    <a href="/drying-records/create" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg shadow transition"><i class="ri-add-line mr-1"></i>新增晾挂</a>
+</div>
+<div class="bg-white rounded-xl shadow p-5 mb-4">
+    <form method="get" class="flex flex-wrap gap-2">
+        <input type="text" name="q" value="{{ query }}" placeholder="搜索救生衣编号..." class="flex-1 min-w-48 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+        <select name="status" class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            <option value="">全部状态</option>
+            <option value="晾挂中" {% if status == "晾挂中" %}selected{% endif %}>晾挂中</option>
+            <option value="已下架" {% if status == "已下架" %}selected{% endif %}>已下架</option>
+        </select>
+        <button type="submit" class="bg-gray-600 hover:bg-gray-700 text-white px-5 py-2 rounded-lg transition"><i class="ri-search-line mr-1"></i>搜索</button>
+        <a href="/drying-records" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-5 py-2 rounded-lg transition">重置</a>
+    </form>
+</div>
+<div class="bg-white rounded-xl shadow overflow-hidden">
+    {% if records %}
+    <table class="w-full text-sm">
+        <thead class="bg-gray-50">
+            <tr class="text-left text-gray-600">
+                <th class="py-3 px-4">ID</th>
+                <th class="py-3 px-4">救生衣编号</th>
+                <th class="py-3 px-4">晾挂位</th>
+                <th class="py-3 px-4">晾挂日期</th>
+                <th class="py-3 px-4">下架日期</th>
+                <th class="py-3 px-4">操作员</th>
+                <th class="py-3 px-4">状态</th>
+                <th class="py-3 px-4">操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in records %}
+            <tr class="border-t border-gray-100 hover:bg-gray-50">
+                <td class="py-3 px-4">{{ r.id }}</td>
+                <td class="py-3 px-4 font-mono font-medium text-blue-600">{{ r.jacket_code }}</td>
+                <td class="py-3 px-4 text-gray-600">{{ r.rack_code }}</td>
+                <td class="py-3 px-4 text-gray-600">{{ r.hang_date }}</td>
+                <td class="py-3 px-4 text-gray-600">{{ r.take_down_date or '-' }}</td>
+                <td class="py-3 px-4 text-gray-600">{{ r.operator }}</td>
+                <td class="py-3 px-4">
+                    {% if r.status == "晾挂中" %}
+                    <span class="px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs">晾挂中</span>
+                    {% else %}
+                    <span class="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs">已下架</span>
+                    {% endif %}
+                </td>
+                <td class="py-3 px-4">
+                    {% if r.status == "晾挂中" %}
+                    <form method="post" action="/drying-records/{{ r.id }}/take-down" class="inline" onsubmit="return confirm('确定要下架吗？');">
+                        <button type="submit" class="text-blue-600 hover:text-blue-800"><i class="ri-download-line mr-1"></i>下架</button>
+                    </form>
+                    {% else %}
+                    <span class="text-gray-400">-</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="text-gray-500 text-center py-12">暂无晾挂记录</p>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}漂流景区救生衣管理系统{% endblock %}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.2.0/fonts/remixicon.css">
+</head>
+<body class="bg-slate-50 min-h-screen">
+    {% if current_user %}
+    <nav class="bg-gradient-to-r from-blue-700 to-blue-900 text-white shadow-lg">
+        <div class="max-w-7xl mx-auto px-4">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex items-center space-x-8">
+                    <a href="/" class="flex items-center space-x-2">
+                        <i class="ri-lifebuoy-line text-2xl"></i>
+                        <span class="font-bold text-lg">救生衣管理系统</span>
+                    </a>
+                    <div class="hidden md:flex items-center space-x-1">
+                        <a href="/" class="px-3 py-2 rounded hover:bg-blue-600 transition"><i class="ri-dashboard-line mr-1"></i>首页</a>
+                        <a href="/docks" class="px-3 py-2 rounded hover:bg-blue-600 transition"><i class="ri-ship-line mr-1"></i>码头管理</a>
+                        <a href="/drying-areas" class="px-3 py-2 rounded hover:bg-blue-600 transition"><i class="ri-home-4-line mr-1"></i>晾挂区</a>
+                        <a href="/drying-racks" class="px-3 py-2 rounded hover:bg-blue-600 transition"><i class="ri-hanger-line mr-1"></i>晾挂位</a>
+                        <a href="/life-jackets" class="px-3 py-2 rounded hover:bg-blue-600 transition"><i class="ri-shield-star-line mr-1"></i>救生衣档案</a>
+                        <a href="/distributions" class="px-3 py-2 rounded hover:bg-blue-600 transition"><i class="ri-send-plane-line mr-1"></i>发放登记</a>
+                        <a href="/recoveries" class="px-3 py-2 rounded hover:bg-blue-600 transition"><i class="ri-download-cloud-line mr-1"></i>回收登记</a>
+                        <a href="/drying-records" class="px-3 py-2 rounded hover:bg-blue-600 transition"><i class="ri-sun-line mr-1"></i>晾挂记录</a>
+                        <a href="/damage-reports" class="px-3 py-2 rounded hover:bg-blue-600 transition"><i class="ri-alert-line mr-1"></i>损坏上报</a>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <span class="text-sm"><i class="ri-user-line mr-1"></i>{{ current_user.username }}</span>
+                    <a href="/logout" class="px-3 py-1.5 bg-red-500 hover:bg-red-600 rounded text-sm transition"><i class="ri-logout-box-line mr-1"></i>退出</a>
+                </div>
+            </div>
+        </div>
+    </nav>
+    {% endif %}
+    <main class="{% if current_user %}max-w-7xl mx-auto px-4 py-6{% endif %}">
+        {% block content %}{% endblock %}
+    </main>
+    <script>
+        document.body.addEventListener('htmx:configRequest', (event) => {
+            event.detail.headers['X-CSRFToken'] = '';
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}发放登记{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <h1 class="text-2xl font-bold text-gray-800"><i class="ri-send-plane-line text-blue-600 mr-2"></i>发放登记</h1>
+    <a href="/distributions/create" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg shadow transition"><i class="ri-add-line mr-1"></i>新增发放</a>
+</div>
+<div class="bg-white rounded-xl shadow p-5 mb-4">
+    <form method="get" class="flex flex-wrap gap-2">
+        <input type="text" name="q" value="{{ query }}" placeholder="搜索救生衣编号或领取人..." class="flex-1 min-w-48 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+        <input type="date" name="date_from" value="{{ date_from }}" class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+        <input type="date" name="date_to" value="{{ date_to }}" class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+        <button type="submit" class="bg-gray-600 hover:bg-gray-700 text-white px-5 py-2 rounded-lg transition"><i class="ri-search-line mr-1"></i>搜索</button>
+        <a href="/distributions" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-5 py-2 rounded-lg transition">重置</a>
+    </form>
+</div>
+<div class="bg-white rounded-xl shadow overflow-hidden">
+    {% if records %}
+    <table class="w-full text-sm">
+        <thead class="bg-gray-50">
+            <tr class="text-left text-gray-600">
+                <th class="py-3 px-4">ID</th>
+                <th class="py-3 px-4">救生衣编号</th>
+                <th class="py-3 px-4">领取人</th>
+                <th class="py-3 px-4">联系电话</th>
+                <th class="py-3 px-4">发放码头</th>
+                <th class="py-3 px-4">发放日期</th>
+                <th class="py-3 px-4">操作员</th>
+                <th class="py-3 px-4">状态</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in records %}
+            <tr class="border-t border-gray-100 hover:bg-gray-50">
+                <td class="py-3 px-4">{{ r.id }}</td>
+                <td class="py-3 px-4 font-mono font-medium text-blue-600">{{ r.jacket_code }}</td>
+                <td class="py-3 px-4">{{ r.recipient_name }}</td>
+                <td class="py-3 px-4 text-gray-600">{{ r.recipient_phone or '-' }}</td>
+                <td class="py-3 px-4 text-gray-600">{{ r.dock_name }}</td>
+                <td class="py-3 px-4 text-gray-600">{{ r.distribute_date }}</td>
+                <td class="py-3 px-4 text-gray-600">{{ r.operator }}</td>
+                <td class="py-3 px-4">
+                    {% if r.is_recycled == "是" %}
+                    <span class="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs">已回收</span>
+                    {% else %}
+                    <span class="px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs">未回收</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="text-gray-500 text-center py-12">暂无发放记录</p>
+    {% endif %}
+</div>
+{% endblock %}

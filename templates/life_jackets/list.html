@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}救生衣档案{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <h1 class="text-2xl font-bold text-gray-800"><i class="ri-shield-star-line text-blue-600 mr-2"></i>救生衣档案</h1>
+    <a href="/life-jackets/create" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg shadow transition"><i class="ri-add-line mr-1"></i>新增救生衣</a>
+</div>
+<div class="bg-white rounded-xl shadow p-5 mb-4">
+    <form method="get" class="flex flex-wrap gap-2">
+        <input type="text" name="q" value="{{ query }}" placeholder="搜索救生衣编号..." class="flex-1 min-w-48 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+        <select name="status" class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            <option value="">全部状态</option>
+            <option value="在库" {% if status == "在库" %}selected{% endif %}>在库</option>
+            <option value="已发放" {% if status == "已发放" %}selected{% endif %}>已发放</option>
+            <option value="晾挂中" {% if status == "晾挂中" %}selected{% endif %}>晾挂中</option>
+            <option value="已损坏" {% if status == "已损坏" %}selected{% endif %}>已损坏</option>
+        </select>
+        <select name="dock_id" class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            <option value="">全部码头</option>
+            {% for dock in docks %}
+            <option value="{{ dock.id }}" {% if dock_id == dock.id|string %}selected{% endif %}>{{ dock.name }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="bg-gray-600 hover:bg-gray-700 text-white px-5 py-2 rounded-lg transition"><i class="ri-search-line mr-1"></i>搜索</button>
+        <a href="/life-jackets" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-5 py-2 rounded-lg transition">重置</a>
+    </form>
+</div>
+<div class="bg-white rounded-xl shadow overflow-hidden">
+    {% if jackets %}
+    <table class="w-full text-sm">
+        <thead class="bg-gray-50">
+            <tr class="text-left text-gray-600">
+                <th class="py-3 px-4">编号</th>
+                <th class="py-3 px-4">尺码</th>
+                <th class="py-3 px-4">所属码头</th>
+                <th class="py-3 px-4">状态</th>
+                <th class="py-3 px-4">最近清洗日期</th>
+                <th class="py-3 px-4">责任人</th>
+                <th class="py-3 px-4">操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for j in jackets %}
+            <tr class="border-t border-gray-100 hover:bg-gray-50">
+                <td class="py-3 px-4 font-mono font-medium text-blue-600">{{ j.jacket_code }}</td>
+                <td class="py-3 px-4">
+                    <span class="px-2 py-1 bg-blue-50 text-blue-700 rounded text-xs">{{ j.size }}</span>
+                </td>
+                <td class="py-3 px-4 text-gray-600">{{ j.dock_name or '-' }}</td>
+                <td class="py-3 px-4">
+                    {% if j.status == "在库" %}
+                    <span class="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs">在库</span>
+                    {% elif j.status == "已发放" %}
+                    <span class="px-2 py-1 bg-blue-100 text-blue-700 rounded-full text-xs">已发放</span>
+                    {% elif j.status == "晾挂中" %}
+                    <span class="px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs">晾挂中</span>
+                    {% elif j.status == "已损坏" %}
+                    <span class="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs">已损坏</span>
+                    {% endif %}
+                </td>
+                <td class="py-3 px-4 text-gray-600">{{ j.last_clean_date or '-' }}</td>
+                <td class="py-3 px-4 text-gray-600">{{ j.responsible_person or '-' }}</td>
+                <td class="py-3 px-4">
+                    <a href="/life-jackets/{{ j.id }}/edit" class="text-blue-600 hover:text-blue-800 mr-3"><i class="ri-edit-line mr-1"></i>编辑</a>
+                    <form method="post" action="/life-jackets/{{ j.id }}/delete" class="inline" onsubmit="return confirm('确定要删除吗？');">
+                        <button type="submit" class="text-red-600 hover:text-red-800"><i class="ri-delete-bin-line mr-1"></i>删除</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="text-gray-500 text-center py-12">暂无救生衣数据</p>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}晾挂位管理{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <h1 class="text-2xl font-bold text-gray-800"><i class="ri-hanger-line text-blue-600 mr-2"></i>晾挂位管理</h1>
+    <a href="/drying-racks/create" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg shadow transition"><i class="ri-add-line mr-1"></i>新增晾挂位</a>
+</div>
+<div class="bg-white rounded-xl shadow p-5 mb-4">
+    <form method="get" class="flex gap-2">
+        <select name="area_id" class="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+            <option value="">全部晾挂区</option>
+            {% for area in areas %}
+            <option value="{{ area.id }}" {% if area_id == area.id|string %}selected{% endif %}>{{ area.name }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="bg-gray-600 hover:bg-gray-700 text-white px-5 py-2 rounded-lg transition"><i class="ri-search-line mr-1"></i>筛选</button>
+        <a href="/drying-racks" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-5 py-2 rounded-lg transition">重置</a>
+    </form>
+</div>
+<div class="bg-white rounded-xl shadow overflow-hidden">
+    {% if racks %}
+    <table class="w-full text-sm">
+        <thead class="bg-gray-50">
+            <tr class="text-left text-gray-600">
+                <th class="py-3 px-4">ID</th>
+                <th class="py-3 px-4">挂位编号</th>
+                <th class="py-3 px-4">所属晾挂区</th>
+                <th class="py-3 px-4">容量</th>
+                <th class="py-3 px-4">当前数量</th>
+                <th class="py-3 px-4">占用率</th>
+                <th class="py-3 px-4">状态</th>
+                <th class="py-3 px-4">操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for rack in racks %}
+            <tr class="border-t border-gray-100 hover:bg-gray-50">
+                <td class="py-3 px-4">{{ rack.id }}</td>
+                <td class="py-3 px-4 font-mono font-medium text-blue-600">{{ rack.rack_code }}</td>
+                <td class="py-3 px-4 text-gray-600">{{ rack.area_name }}</td>
+                <td class="py-3 px-4 text-gray-600">{{ rack.capacity }}</td>
+                <td class="py-3 px-4 text-gray-600">{{ rack.current_count }}</td>
+                <td class="py-3 px-4">
+                    {% set usage = (rack.current_count / rack.capacity * 100) if rack.capacity > 0 else 0 %}
+                    <div class="flex items-center gap-2">
+                        <div class="w-20 h-2 bg-gray-200 rounded-full overflow-hidden">
+                            <div class="h-full {% if usage >= 90 %}bg-red-500{% elif usage >= 70 %}bg-amber-500{% else %}bg-green-500{% endif %} rounded-full" style="width: {{ usage }}%"></div>
+                        </div>
+                        <span class="text-xs text-gray-600">{{ '%.1f'|format(usage) }}%</span>
+                    </div>
+                </td>
+                <td class="py-3 px-4">
+                    {% if rack.status == "正常" %}
+                    <span class="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs">正常</span>
+                    {% else %}
+                    <span class="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs">{{ rack.status }}</span>
+                    {% endif %}
+                </td>
+                <td class="py-3 px-4">
+                    <a href="/drying-racks/{{ rack.id }}/edit" class="text-blue-600 hover:text-blue-800 mr-3"><i class="ri-edit-line mr-1"></i>编辑</a>
+                    <form method="post" action="/drying-racks/{{ rack.id }}/delete" class="inline" onsubmit="return confirm('确定要删除吗？');">
+                        <button type="submit" class="text-red-600 hover:text-red-800"><i class="ri-delete-bin-line mr-1"></i>删除</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="text-gray-500 text-center py-12">暂无晾挂位数据</p>
+    {% endif %}
+</div>
+{% endblock %}
