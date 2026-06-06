@@ -162,11 +162,12 @@ async def dashboard(request: Request):
 @require_auth
 async def docks_list(request: Request):
     query = request.query.get("q", [""])[0]
+    error = request.query.get("error", [""])[0]
     q = Dock.select()
     if query:
         q = q.where(Dock.name.ilike(f"%{query}%"))
     docks = q.order_by(Dock.id, ascending=False).run_sync() or []
-    return render(request, "docks/list.html", docks=docks, query=query)
+    return render(request, "docks/list.html", docks=docks, query=query, error=error)
 
 
 @app.router.get("/docks/create")
@@ -233,6 +234,18 @@ async def dock_edit(request: Request, dock_id: int):
 @app.router.post("/docks/{dock_id}/delete")
 @require_auth
 async def dock_delete(request: Request, dock_id: int):
+    has_areas = DryingArea.select().where(DryingArea.dock == dock_id).first().run_sync()
+    if has_areas:
+        return redirect("/docks?error=该码头下存在晾挂区，无法删除")
+    has_jackets = LifeJacket.select().where(LifeJacket.dock == dock_id).first().run_sync()
+    if has_jackets:
+        return redirect("/docks?error=该码头下存在救生衣档案，无法删除")
+    has_dist = DistributionRecord.select().where(DistributionRecord.distribute_dock == dock_id).first().run_sync()
+    if has_dist:
+        return redirect("/docks?error=该码头存在发放记录，无法删除")
+    has_recv = RecoveryRecord.select().where(RecoveryRecord.recovery_dock == dock_id).first().run_sync()
+    if has_recv:
+        return redirect("/docks?error=该码头存在回收记录，无法删除")
     Dock.delete().where(Dock.id == dock_id).run_sync()
     return redirect("/docks")
 
@@ -240,6 +253,7 @@ async def dock_delete(request: Request, dock_id: int):
 @app.router.get("/drying-areas")
 @require_auth
 async def drying_areas_list(request: Request):
+    error = request.query.get("error", [""])[0]
     areas = (
         DryingArea.select(
             DryingArea.all_columns(),
@@ -248,7 +262,7 @@ async def drying_areas_list(request: Request):
         .order_by(DryingArea.id, ascending=False)
         .run_sync()
     ) or []
-    return render(request, "drying_areas/list.html", areas=areas)
+    return render(request, "drying_areas/list.html", areas=areas, error=error)
 
 
 @app.router.get("/drying-areas/create")
@@ -321,6 +335,9 @@ async def drying_area_edit(request: Request, area_id: int):
 @app.router.post("/drying-areas/{area_id}/delete")
 @require_auth
 async def drying_area_delete(request: Request, area_id: int):
+    has_racks = DryingRack.select().where(DryingRack.drying_area == area_id).first().run_sync()
+    if has_racks:
+        return redirect("/drying-areas?error=该晾挂区下存在晾挂位，无法删除")
     DryingArea.delete().where(DryingArea.id == area_id).run_sync()
     return redirect("/drying-areas")
 
@@ -329,6 +346,7 @@ async def drying_area_delete(request: Request, area_id: int):
 @require_auth
 async def drying_racks_list(request: Request):
     area_id = request.query.get("area_id", [""])[0]
+    error = request.query.get("error", [""])[0]
     q = DryingRack.select(
         DryingRack.all_columns(),
         DryingRack.drying_area.name.as_alias("area_name"),
@@ -337,7 +355,7 @@ async def drying_racks_list(request: Request):
         q = q.where(DryingRack.drying_area == int(area_id))
     racks = q.order_by(DryingRack.id, ascending=False).run_sync() or []
     areas = DryingArea.select().run_sync() or []
-    return render(request, "drying_racks/list.html", racks=racks, areas=areas, area_id=area_id)
+    return render(request, "drying_racks/list.html", racks=racks, areas=areas, area_id=area_id, error=error)
 
 
 @app.router.get("/drying-racks/create")
@@ -422,6 +440,9 @@ async def drying_rack_edit(request: Request, rack_id: int):
 @app.router.post("/drying-racks/{rack_id}/delete")
 @require_auth
 async def drying_rack_delete(request: Request, rack_id: int):
+    has_records = DryingRecord.select().where(DryingRecord.drying_rack == rack_id).first().run_sync()
+    if has_records:
+        return redirect("/drying-racks?error=该晾挂位存在晾挂记录，无法删除")
     DryingRack.delete().where(DryingRack.id == rack_id).run_sync()
     return redirect("/drying-racks")
 
@@ -432,6 +453,7 @@ async def life_jackets_list(request: Request):
     query = request.query.get("q", [""])[0]
     status = request.query.get("status", [""])[0]
     dock_id = request.query.get("dock_id", [""])[0]
+    error = request.query.get("error", [""])[0]
     q = LifeJacket.select(
         LifeJacket.all_columns(),
         LifeJacket.dock.name.as_alias("dock_name"),
@@ -452,6 +474,7 @@ async def life_jackets_list(request: Request):
         query=query,
         status=status,
         dock_id=dock_id,
+        error=error,
     )
 
 
@@ -539,6 +562,18 @@ async def life_jacket_edit(request: Request, jacket_id: int):
 @app.router.post("/life-jackets/{jacket_id}/delete")
 @require_auth
 async def life_jacket_delete(request: Request, jacket_id: int):
+    has_dist = DistributionRecord.select().where(DistributionRecord.life_jacket == jacket_id).first().run_sync()
+    if has_dist:
+        return redirect("/life-jackets?error=该救生衣存在发放记录，无法删除")
+    has_recv = RecoveryRecord.select().where(RecoveryRecord.life_jacket == jacket_id).first().run_sync()
+    if has_recv:
+        return redirect("/life-jackets?error=该救生衣存在回收记录，无法删除")
+    has_drying = DryingRecord.select().where(DryingRecord.life_jacket == jacket_id).first().run_sync()
+    if has_drying:
+        return redirect("/life-jackets?error=该救生衣存在晾挂记录，无法删除")
+    has_damage = DamageReport.select().where(DamageReport.life_jacket == jacket_id).first().run_sync()
+    if has_damage:
+        return redirect("/life-jackets?error=该救生衣存在损坏上报记录，无法删除")
     LifeJacket.delete().where(LifeJacket.id == jacket_id).run_sync()
     return redirect("/life-jackets")
 
@@ -801,6 +836,8 @@ async def drying_record_take_down(request: Request, record_id: int):
     record = DryingRecord.select().where(DryingRecord.id == record_id).first().run_sync()
     if not record:
         return redirect("/drying-records")
+    if record["status"] == "已下架":
+        return redirect("/drying-records")
     rack = DryingRack.select().where(DryingRack.id == record["drying_rack"]).first().run_sync()
     DryingRecord.update(
         {
@@ -811,7 +848,9 @@ async def drying_record_take_down(request: Request, record_id: int):
     if rack:
         new_count = max(0, rack["current_count"] - 1)
         DryingRack.update({DryingRack.current_count: new_count}).where(DryingRack.id == rack["id"]).run_sync()
-    LifeJacket.update({LifeJacket.status: "在库"}).where(LifeJacket.id == record["life_jacket"]).run_sync()
+    jacket = LifeJacket.select().where(LifeJacket.id == record["life_jacket"]).first().run_sync()
+    if jacket and jacket["status"] == "晾挂中":
+        LifeJacket.update({LifeJacket.status: "在库"}).where(LifeJacket.id == record["life_jacket"]).run_sync()
     return redirect("/drying-records")
 
 

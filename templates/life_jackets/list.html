@@ -5,6 +5,11 @@
     <h1 class="text-2xl font-bold text-gray-800"><i class="ri-shield-star-line text-blue-600 mr-2"></i>救生衣档案</h1>
     <a href="/life-jackets/create" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg shadow transition"><i class="ri-add-line mr-1"></i>新增救生衣</a>
 </div>
+{% if error %}
+<div class="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg">
+    <i class="ri-error-warning-line mr-2"></i>{{ error }}
+</div>
+{% endif %}
 <div class="bg-white rounded-xl shadow p-5 mb-4">
     <form method="get" class="flex flex-wrap gap-2">
         <input type="text" name="q" value="{{ query }}" placeholder="搜索救生衣编号..." class="flex-1 min-w-48 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
