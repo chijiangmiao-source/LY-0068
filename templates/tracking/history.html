@@ -19,6 +19,55 @@
     {% endif %}
 </div>
 
+{% if matched_jackets and matched_jackets|length > 1 %}
+<div class="bg-white rounded-xl shadow p-5 mb-6">
+    <h2 class="text-lg font-bold text-gray-800 mb-4 flex items-center">
+        <i class="ri-search-2-line text-blue-600 mr-2"></i>搜索结果
+        <span class="ml-2 text-sm text-gray-500 font-normal">共找到 {{ matched_jackets|length }} 件匹配的救生衣，请点击查看详情</span>
+    </h2>
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead class="bg-gray-50">
+                <tr class="text-left text-gray-600">
+                    <th class="py-3 px-4">救生衣编号</th>
+                    <th class="py-3 px-4">尺码</th>
+                    <th class="py-3 px-4">所属码头</th>
+                    <th class="py-3 px-4">当前状态</th>
+                    <th class="py-3 px-4">最近清洗日期</th>
+                    <th class="py-3 px-4">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for j in matched_jackets %}
+                <tr class="border-t border-gray-100 hover:bg-blue-50">
+                    <td class="py-3 px-4 font-mono font-medium text-blue-600">{{ j.jacket_code }}</td>
+                    <td class="py-3 px-4">
+                        <span class="px-2 py-1 bg-blue-50 text-blue-700 rounded text-xs">{{ j.size }}</span>
+                    </td>
+                    <td class="py-3 px-4 text-gray-600">{{ j.dock_name or '-' }}</td>
+                    <td class="py-3 px-4">
+                        {% if j.status == "在库" %}
+                        <span class="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs">在库</span>
+                        {% elif j.status == "已发放" %}
+                        <span class="px-2 py-1 bg-blue-100 text-blue-700 rounded-full text-xs">已发放</span>
+                        {% elif j.status == "晾挂中" %}
+                        <span class="px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs">晾挂中</span>
+                        {% elif j.status == "已损坏" %}
+                        <span class="px-2 py-1 bg-red-100 text-red-700 rounded-full text-xs">已损坏</span>
+                        {% endif %}
+                    </td>
+                    <td class="py-3 px-4 text-gray-600">{{ j.last_clean_date or '-' }}</td>
+                    <td class="py-3 px-4">
+                        <a href="/life-jackets/{{ j.id }}/history" class="text-blue-600 hover:text-blue-800"><i class="ri-road-map-line mr-1"></i>查看流转历史</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
 {% if jacket %}
 <div class="bg-white rounded-xl shadow p-5 mb-6">
     <h2 class="text-lg font-bold text-gray-800 mb-4 flex items-center">
@@ -125,13 +174,13 @@
     </div>
     {% endif %}
 </div>
-{% elif query and not jacket %}
+{% elif query and not matched_jackets %}
 <div class="bg-white rounded-xl shadow p-8 text-center">
     <i class="ri-search-line text-5xl text-gray-300 mb-4"></i>
     <p class="text-gray-500 text-lg">没有找到匹配的救生衣</p>
     <p class="text-gray-400 text-sm mt-2">请检查编号是否正确，或尝试使用部分编号搜索</p>
 </div>
-{% else %}
+{% elif not query %}
 <div class="bg-white rounded-xl shadow p-8 text-center">
     <i class="ri-road-map-line text-5xl text-blue-300 mb-4"></i>
     <p class="text-gray-600 text-lg">请输入救生衣编号进行查询</p>

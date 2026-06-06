@@ -3,6 +3,39 @@ from datetime import date
 from piccolo_conf import DB
 from tables import User, Dock, DryingArea, DryingRack, LifeJacket
 from tables import DistributionRecord, RecoveryRecord, DryingRecord, DamageReport
+from tables import WarningThreshold
+
+
+DEFAULT_THRESHOLDS = [
+    {
+        "key": "overdue_not_recovered_days",
+        "value": 3,
+        "name": "超期未回收预警阈值",
+        "description": "救生衣发放后超过该天数未回收即触发预警",
+        "unit": "天",
+    },
+    {
+        "key": "drying_timeout_days",
+        "value": 2,
+        "name": "晾挂超时预警阈值",
+        "description": "救生衣晾挂超过该天数未下架即触发预警",
+        "unit": "天",
+    },
+    {
+        "key": "long_not_cleaned_days",
+        "value": 30,
+        "name": "长期未清洗预警阈值",
+        "description": "救生衣超过该天数未清洗即触发预警",
+        "unit": "天",
+    },
+    {
+        "key": "damage_pending_days",
+        "value": 1,
+        "name": "损坏未处理预警阈值",
+        "description": "损坏上报后超过该天数未处理即触发预警",
+        "unit": "天",
+    },
+]
 
 
 async def init_db():
@@ -16,6 +49,7 @@ async def init_db():
         RecoveryRecord,
         DryingRecord,
         DamageReport,
+        WarningThreshold,
     ]
 
     for table in tables:
@@ -37,6 +71,14 @@ async def init_db():
         print("Created default admin user: admin / admin123")
     else:
         print("Admin user already exists")
+
+    for th in DEFAULT_THRESHOLDS:
+        existing = WarningThreshold.select().where(WarningThreshold.key == th["key"]).first().run_sync()
+        if not existing:
+            WarningThreshold(**th).save().run_sync()
+            print(f"Created default threshold: {th['name']} = {th['value']}{th['unit']}")
+        else:
+            print(f"Threshold already exists: {th['name']}")
 
     print("\nDatabase initialization complete!")
 

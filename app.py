@@ -12,6 +12,25 @@ from config import SESSION_COOKIE_NAME
 from auth import create_session, get_current_user, require_auth
 from tables import User, Dock, DryingArea, DryingRack, LifeJacket
 from tables import DistributionRecord, RecoveryRecord, DryingRecord, DamageReport
+from tables import WarningThreshold
+
+
+DEFAULT_THRESHOLD_VALUES = {
+    "overdue_not_recovered_days": 3,
+    "drying_timeout_days": 2,
+    "long_not_cleaned_days": 30,
+    "damage_pending_days": 1,
+}
+
+
+def get_threshold(key):
+    try:
+        row = WarningThreshold.select().where(WarningThreshold.key == key).first().run_sync()
+        if row:
+            return int(row["value"])
+    except Exception:
+        pass
+    return DEFAULT_THRESHOLD_VALUES.get(key, 1)
 
 
 app = Application(show_error_details=True)
@@ -98,7 +117,7 @@ async def logout(request: Request):
 
 
 def get_overdue_not_recovered(today):
-    threshold_days = 3
+    threshold_days = get_threshold("overdue_not_recovered_days")
     threshold_date = today - timedelta(days=threshold_days)
     records = (
         DistributionRecord.select(
@@ -115,11 +134,12 @@ def get_overdue_not_recovered(today):
     ) or []
     for r in records:
         r["overdue_days"] = (today - r["distribute_date"]).days
+        r["threshold_days"] = threshold_days
     return records
 
 
 def get_drying_timeout(today):
-    threshold_days = 2
+    threshold_days = get_threshold("drying_timeout_days")
     threshold_date = today - timedelta(days=threshold_days)
     records = (
         DryingRecord.select(
@@ -137,11 +157,12 @@ def get_drying_timeout(today):
     ) or []
     for r in records:
         r["overdue_days"] = (today - r["hang_date"]).days
+        r["threshold_days"] = threshold_days
     return records
 
 
 def get_long_not_cleaned(today):
-    threshold_days = 30
+    threshold_days = get_threshold("long_not_cleaned_days")
     threshold_date = today - timedelta(days=threshold_days)
     jackets = (
         LifeJacket.select(
@@ -160,11 +181,12 @@ def get_long_not_cleaned(today):
             j["unclean_days"] = (today - j["last_clean_date"]).days
         else:
             j["unclean_days"] = None
+        j["threshold_days"] = threshold_days
     return jackets
 
 
 def get_damage_pending(today):
-    threshold_days = 1
+    threshold_days = get_threshold("damage_pending_days")
     threshold_date = today - timedelta(days=threshold_days)
     reports = (
         DamageReport.select(
@@ -180,6 +202,7 @@ def get_damage_pending(today):
     ) or []
     for r in reports:
         r["pending_days"] = (today - r["report_date"]).days
+        r["threshold_days"] = threshold_days
     return reports
 
 
@@ -335,6 +358,12 @@ async def dashboard(request: Request):
     long_not_cleaned = get_long_not_cleaned(today)
     damage_pending = get_damage_pending(today)
 
+    thresholds = {
+        "overdue_not_recovered_days": get_threshold("overdue_not_recovered_days"),
+        "drying_timeout_days": get_threshold("drying_timeout_days"),
+        "long_not_cleaned_days": get_threshold("long_not_cleaned_days"),
+        "damage_pending_days": get_threshold("damage_pending_days"),
+    }
     alerts = {
         "overdue_not_recovered_count": len(overdue_not_recovered),
         "drying_timeout_count": len(drying_timeout),
@@ -360,6 +389,7 @@ async def dashboard(request: Request):
         status_stats=status_stats,
         recent_distributions=recent_distributions,
         alerts=alerts,
+        thresholds=thresholds,
     )
 
 
@@ -370,14 +400,21 @@ async def tracking_search(request: Request):
     error = request.query.get("error", [""])[0]
     jacket = None
     timeline = []
+    matched_jackets = []
     if query:
-        jacket = LifeJacket.select(
-            LifeJacket.all_columns(),
-            LifeJacket.dock.name.as_alias("dock_name"),
-        ).where(LifeJacket.jacket_code.ilike(f"%{query}%")).first().run_sync()
-        if jacket:
+        matched_jackets = (
+            LifeJacket.select(
+                LifeJacket.all_columns(),
+                LifeJacket.dock.name.as_alias("dock_name"),
+            )
+            .where(LifeJacket.jacket_code.ilike(f"%{query}%"))
+            .order_by(LifeJacket.jacket_code)
+            .run_sync()
+        ) or []
+        if len(matched_jackets) == 1:
+            jacket = matched_jackets[0]
             timeline = build_jacket_timeline(jacket["id"])
-        else:
+        elif len(matched_jackets) == 0:
             error = f"未找到编号包含 '{query}' 的救生衣"
     return render(
         request,
@@ -385,6 +422,7 @@ async def tracking_search(request: Request):
         query=query,
         jacket=jacket,
         timeline=timeline,
+        matched_jackets=matched_jackets,
         error=error,
     )
 
@@ -405,6 +443,7 @@ async def life_jacket_history(request: Request, jacket_id: int):
         query=jacket["jacket_code"],
         jacket=jacket,
         timeline=timeline,
+        matched_jackets=[],
         error="",
     )
 
@@ -941,9 +980,19 @@ async def recoveries_list(request: Request):
     )
 
 
-@app.router.get("/recoveries/create")
-@require_auth
-async def recovery_create_form(request: Request):
+def get_available_racks():
+    return (
+        DryingRack.select(
+            DryingRack.all_columns(),
+            DryingRack.drying_area.name.as_alias("area_name"),
+        )
+        .where(DryingRack.current_count < DryingRack.capacity)
+        .order_by(DryingRack.id)
+        .run_sync()
+    ) or []
+
+
+def render_recovery_form(request, error=None):
     distributed = (
         DistributionRecord.select(
             DistributionRecord.all_columns(),
@@ -953,7 +1002,23 @@ async def recovery_create_form(request: Request):
         .run_sync()
     ) or []
     docks = Dock.select().run_sync() or []
-    return render(request, "recoveries/form.html", record=None, distributed=distributed, docks=docks, today=date.today().isoformat())
+    racks = get_available_racks()
+    return render(
+        request,
+        "recoveries/form.html",
+        record=None,
+        distributed=distributed,
+        docks=docks,
+        racks=racks,
+        error=error,
+        today=date.today().isoformat(),
+    )
+
+
+@app.router.get("/recoveries/create")
+@require_auth
+async def recovery_create_form(request: Request):
+    return render_recovery_form(request)
 
 
 @app.router.post("/recoveries/create")
@@ -962,49 +1027,36 @@ async def recovery_create(request: Request):
     data = await get_form_data(request)
     dist_id = data.get("distribution_record", "").strip()
     if not dist_id:
-        distributed = (
-            DistributionRecord.select(
-                DistributionRecord.all_columns(),
-                DistributionRecord.life_jacket.jacket_code.as_alias("jacket_code"),
-            )
-            .where(DistributionRecord.is_recycled == "否")
-            .run_sync()
-        ) or []
-        docks = Dock.select().run_sync() or []
-        return render(request, "recoveries/form.html", record=None, distributed=distributed, docks=docks, error="请选择发放记录", today=date.today().isoformat())
+        return render_recovery_form(request, error="请选择发放记录")
     dist = DistributionRecord.select().where(DistributionRecord.id == int(dist_id)).first().run_sync()
     if not dist:
-        distributed = (
-            DistributionRecord.select(
-                DistributionRecord.all_columns(),
-                DistributionRecord.life_jacket.jacket_code.as_alias("jacket_code"),
-            )
-            .where(DistributionRecord.is_recycled == "否")
-            .run_sync()
-        ) or []
-        docks = Dock.select().run_sync() or []
-        return render(request, "recoveries/form.html", record=None, distributed=distributed, docks=docks, error="发放记录不存在", today=date.today().isoformat())
+        return render_recovery_form(request, error="发放记录不存在")
     rec_date_str = data.get("recovery_date", "").strip()
     rec_date = date.fromisoformat(rec_date_str) if rec_date_str else date.today()
     if rec_date < dist["distribute_date"]:
-        distributed = (
-            DistributionRecord.select(
-                DistributionRecord.all_columns(),
-                DistributionRecord.life_jacket.jacket_code.as_alias("jacket_code"),
-            )
-            .where(DistributionRecord.is_recycled == "否")
-            .run_sync()
-        ) or []
-        docks = Dock.select().run_sync() or []
-        return render(request, "recoveries/form.html", record=None, distributed=distributed, docks=docks, error="回收日期不能早于发放日期", today=date.today().isoformat())
+        return render_recovery_form(request, error="回收日期不能早于发放日期")
     dock_id = data.get("recovery_dock", "").strip()
     recycler = data.get("recycler", "").strip() or (request.user.get("username", "") if hasattr(request, "user") else "")
     condition = data.get("condition", "完好").strip() or "完好"
+
+    rack_id = None
+    rack = None
+    if condition == "需晾挂":
+        rack_id = data.get("drying_rack", "").strip()
+        if not rack_id:
+            return render_recovery_form(request, error="需晾挂时请选择晾挂位")
+        rack = DryingRack.select().where(DryingRack.id == int(rack_id)).first().run_sync()
+        if not rack:
+            return render_recovery_form(request, error="晾挂位不存在")
+        if rack["current_count"] >= rack["capacity"]:
+            return render_recovery_form(request, error="所选晾挂位已满，无法继续晾挂")
+
     new_status = "在库"
     if condition == "需晾挂":
-        new_status = "在库"
+        new_status = "晾挂中"
     elif condition == "损坏":
         new_status = "已损坏"
+
     record = RecoveryRecord(
         life_jacket=dist["life_jacket"],
         distribution_record=int(dist_id),
@@ -1017,6 +1069,19 @@ async def recovery_create(request: Request):
     record.save().run_sync()
     DistributionRecord.update({DistributionRecord.is_recycled: "是"}).where(DistributionRecord.id == int(dist_id)).run_sync()
     LifeJacket.update({LifeJacket.status: new_status}).where(LifeJacket.id == dist["life_jacket"]).run_sync()
+
+    if condition == "需晾挂" and rack:
+        drying_record = DryingRecord(
+            life_jacket=dist["life_jacket"],
+            drying_rack=int(rack_id),
+            hang_date=rec_date,
+            operator=recycler,
+            status="晾挂中",
+            remark="回收后自动转入晾挂流程",
+        )
+        drying_record.save().run_sync()
+        DryingRack.update({DryingRack.current_count: rack["current_count"] + 1}).where(DryingRack.id == int(rack_id)).run_sync()
+
     return redirect("/recoveries")
 
 
@@ -1197,6 +1262,60 @@ async def damage_report_handle(request: Request, report_id: int):
     if jacket_status:
         LifeJacket.update({LifeJacket.status: jacket_status}).where(LifeJacket.id == report["life_jacket"]).run_sync()
     return redirect("/damage-reports")
+
+
+@app.router.get("/settings/thresholds")
+@require_auth
+async def thresholds_list(request: Request):
+    error = request.query.get("error", [""])[0]
+    success = request.query.get("success", [""])[0]
+    thresholds = WarningThreshold.select().order_by(WarningThreshold.id).run_sync() or []
+    if not thresholds:
+        for key, val in DEFAULT_THRESHOLD_VALUES.items():
+            existing = WarningThreshold.select().where(WarningThreshold.key == key).first().run_sync()
+            if not existing:
+                for th in [
+                    {"key": "overdue_not_recovered_days", "value": 3, "name": "超期未回收预警阈值", "description": "救生衣发放后超过该天数未回收即触发预警", "unit": "天"},
+                    {"key": "drying_timeout_days", "value": 2, "name": "晾挂超时预警阈值", "description": "救生衣晾挂超过该天数未下架即触发预警", "unit": "天"},
+                    {"key": "long_not_cleaned_days", "value": 30, "name": "长期未清洗预警阈值", "description": "救生衣超过该天数未清洗即触发预警", "unit": "天"},
+                    {"key": "damage_pending_days", "value": 1, "name": "损坏未处理预警阈值", "description": "损坏上报后超过该天数未处理即触发预警", "unit": "天"},
+                ]:
+                    if th["key"] == key:
+                        WarningThreshold(**th).save().run_sync()
+        thresholds = WarningThreshold.select().order_by(WarningThreshold.id).run_sync() or []
+    return render(
+        request,
+        "thresholds/list.html",
+        thresholds=thresholds,
+        error=error,
+        success=success,
+    )
+
+
+@app.router.post("/settings/thresholds")
+@require_auth
+async def thresholds_save(request: Request):
+    data = await get_form_data(request)
+    thresholds = WarningThreshold.select().order_by(WarningThreshold.id).run_sync() or []
+    for th in thresholds:
+        key = th["key"]
+        value_str = data.get("value_" + str(th["id"]), "").strip()
+        if value_str:
+            try:
+                value = int(value_str)
+                if value < 0:
+                    return redirect("/settings/thresholds?error=阈值不能为负数")
+                if value > 3650:
+                    return redirect("/settings/thresholds?error=阈值过大，请设置合理值（0-3650）")
+                WarningThreshold.update(
+                    {
+                        WarningThreshold.value: value,
+                        WarningThreshold.updated_at: datetime.now(),
+                    }
+                ).where(WarningThreshold.id == th["id"]).run_sync()
+            except ValueError:
+                return redirect("/settings/thresholds?error=请输入有效的数字")
+    return redirect("/settings/thresholds?success=预警阈值已更新")
 
 
 if __name__ == "__main__":

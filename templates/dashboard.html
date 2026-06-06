@@ -66,10 +66,15 @@
 </div>
 
 <div class="bg-gradient-to-r from-red-50 via-orange-50 to-amber-50 rounded-xl shadow border border-red-100 p-5 mb-6">
-    <h2 class="text-lg font-bold text-gray-800 mb-4 flex items-center">
-        <i class="ri-alarm-warning-line text-red-600 mr-2"></i>智能预警
-        <span class="ml-2 text-xs text-gray-500 font-normal">及时发现问题，快速响应处理</span>
-    </h2>
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <h2 class="text-lg font-bold text-gray-800 flex items-center">
+            <i class="ri-alarm-warning-line text-red-600 mr-2"></i>智能预警
+            <span class="ml-2 text-xs text-gray-500 font-normal">及时发现问题，快速响应处理</span>
+        </h2>
+        <a href="/settings/thresholds" class="text-sm text-gray-600 hover:text-blue-600 bg-white px-3 py-1.5 rounded-lg shadow-sm transition">
+            <i class="ri-settings-3-line mr-1"></i>调整预警阈值
+        </a>
+    </div>
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <a href="#alert-overdue" class="block bg-white rounded-lg shadow-sm hover:shadow-md transition p-4 border-l-4 border-red-500">
             <div class="flex items-center justify-between">
@@ -81,7 +86,7 @@
                     <i class="ri-time-line text-2xl text-red-600"></i>
                 </div>
             </div>
-            <p class="text-xs text-gray-500 mt-2">发放超过3天未回收</p>
+            <p class="text-xs text-gray-500 mt-2">发放超过{{ thresholds.overdue_not_recovered_days }}天未回收</p>
         </a>
         <a href="#alert-drying" class="block bg-white rounded-lg shadow-sm hover:shadow-md transition p-4 border-l-4 border-orange-500">
             <div class="flex items-center justify-between">
@@ -93,7 +98,7 @@
                     <i class="ri-sun-line text-2xl text-orange-600"></i>
                 </div>
             </div>
-            <p class="text-xs text-gray-500 mt-2">晾挂超过2天未下架</p>
+            <p class="text-xs text-gray-500 mt-2">晾挂超过{{ thresholds.drying_timeout_days }}天未下架</p>
         </a>
         <a href="#alert-clean" class="block bg-white rounded-lg shadow-sm hover:shadow-md transition p-4 border-l-4 border-amber-500">
             <div class="flex items-center justify-between">
@@ -105,7 +110,7 @@
                     <i class="ri-drop-line text-2xl text-amber-600"></i>
                 </div>
             </div>
-            <p class="text-xs text-gray-500 mt-2">超过30天未清洗</p>
+            <p class="text-xs text-gray-500 mt-2">超过{{ thresholds.long_not_cleaned_days }}天未清洗</p>
         </a>
         <a href="#alert-damage" class="block bg-white rounded-lg shadow-sm hover:shadow-md transition p-4 border-l-4 border-rose-500">
             <div class="flex items-center justify-between">
@@ -117,7 +122,7 @@
                     <i class="ri-error-warning-line text-2xl text-rose-600"></i>
                 </div>
             </div>
-            <p class="text-xs text-gray-500 mt-2">超过1天未处理的损坏上报</p>
+            <p class="text-xs text-gray-500 mt-2">超过{{ thresholds.damage_pending_days }}天未处理的损坏上报</p>
         </a>
     </div>
 </div>

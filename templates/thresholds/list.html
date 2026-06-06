@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}预警阈值设置 - 救生衣管理系统{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+    <h1 class="text-2xl font-bold text-gray-800"><i class="ri-settings-3-line text-blue-600 mr-2"></i>预警阈值设置</h1>
+    <a href="/" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-4 py-2 rounded-lg transition"><i class="ri-arrow-left-line mr-1"></i>返回首页</a>
+</div>
+
+{% if error %}
+<div class="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg">
+    <i class="ri-error-warning-line mr-2"></i>{{ error }}
+</div>
+{% endif %}
+{% if success %}
+<div class="mb-4 p-3 bg-green-50 border border-green-200 text-green-700 rounded-lg">
+    <i class="ri-checkbox-circle-line mr-2"></i>{{ success }}
+</div>
+{% endif %}
+
+<div class="bg-white rounded-xl shadow p-5 mb-6">
+    <p class="text-sm text-gray-500 mb-4">
+        <i class="ri-information-line mr-1"></i>
+        设置各项智能预警的触发阈值，修改后立即生效。所有阈值单位为"天"。
+    </p>
+    <form method="post" action="/settings/thresholds">
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50">
+                    <tr class="text-left text-gray-600">
+                        <th class="py-3 px-4">预警项目</th>
+                        <th class="py-3 px-4 w-40">阈值（天）</th>
+                        <th class="py-3 px-4">说明</th>
+                        <th class="py-3 px-4 w-48">最近更新时间</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for th in thresholds %}
+                    <tr class="border-t border-gray-100">
+                        <td class="py-4 px-4">
+                            <div class="font-medium text-gray-800">
+                                {% if th.key == 'overdue_not_recovered_days' %}
+                                <i class="ri-time-line text-red-600 mr-2"></i>
+                                {% elif th.key == 'drying_timeout_days' %}
+                                <i class="ri-sun-line text-orange-600 mr-2"></i>
+                                {% elif th.key == 'long_not_cleaned_days' %}
+                                <i class="ri-drop-line text-amber-600 mr-2"></i>
+                                {% elif th.key == 'damage_pending_days' %}
+                                <i class="ri-error-warning-line text-rose-600 mr-2"></i>
+                                {% endif %}
+                                {{ th.name }}
+                            </div>
+                        </td>
+                        <td class="py-4 px-4">
+                            <div class="flex items-center gap-2">
+                                <input type="number" name="value_{{ th.id }}" value="{{ th.value }}" min="0" max="3650"
+                                    class="w-24 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+                                <span class="text-gray-500">{{ th.unit }}</span>
+                            </div>
+                        </td>
+                        <td class="py-4 px-4 text-gray-600">{{ th.description or '-' }}</td>
+                        <td class="py-4 px-4 text-gray-500 text-xs">{{ th.updated_at.strftime('%Y-%m-%d %H:%M') if th.updated_at else '-' }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="mt-5 flex gap-3">
+            <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-lg shadow transition"><i class="ri-save-line mr-1"></i>保存设置</button>
+            <a href="/settings/thresholds" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-6 py-2.5 rounded-lg transition">重置</a>
+        </div>
+    </form>
+</div>
+
+<div class="bg-blue-50 border border-blue-100 rounded-xl p-5">
+    <h3 class="font-bold text-blue-800 mb-3"><i class="ri-lightbulb-line mr-2"></i>阈值说明</h3>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm text-blue-700">
+        <div>
+            <p class="font-medium mb-1">超期未回收预警</p>
+            <p>救生衣发放后超过设定天数仍未回收，系统将发出预警，便于及时追踪。</p>
+        </div>
+        <div>
+            <p class="font-medium mb-1">晾挂超时预警</p>
+            <p>救生衣挂到晾挂位超过设定天数仍未下架，提醒及时收纳以防长期暴露老化。</p>
+        </div>
+        <div>
+            <p class="font-medium mb-1">长期未清洗预警</p>
+            <p>救生衣超过设定天数未进行清洗消毒，保障卫生安全。</p>
+        </div>
+        <div>
+            <p class="font-medium mb-1">损坏未处理预警</p>
+            <p>损坏上报后超过设定天数仍未处理，督促相关人员及时维修或报废。</p>
+        </div>
+    </div>
+</div>
+{% endblock %}
