@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}救生衣流转追踪 - 救生衣管理系统{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+    <h1 class="text-2xl font-bold text-gray-800"><i class="ri-road-map-line text-blue-600 mr-2"></i>救生衣全流程追踪</h1>
+    <a href="/" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-4 py-2 rounded-lg transition"><i class="ri-arrow-left-line mr-1"></i>返回首页</a>
+</div>
+
+<div class="bg-white rounded-xl shadow p-5 mb-6">
+    <form method="get" action="/tracking" class="flex flex-wrap gap-2">
+        <input type="text" name="q" value="{{ query }}" placeholder="输入救生衣编号（支持模糊搜索）..." class="flex-1 min-w-64 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+        <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg shadow transition"><i class="ri-search-line mr-1"></i>查询流转历史</button>
+        <a href="/tracking" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-5 py-2 rounded-lg transition">重置</a>
+    </form>
+    {% if error %}
+    <div class="mt-4 p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg">
+        <i class="ri-error-warning-line mr-2"></i>{{ error }}
+    </div>
+    {% endif %}
+</div>
+
+{% if jacket %}
+<div class="bg-white rounded-xl shadow p-5 mb-6">
+    <h2 class="text-lg font-bold text-gray-800 mb-4 flex items-center">
+        <i class="ri-shield-star-line text-blue-600 mr-2"></i>救生衣档案信息
+    </h2>
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div class="p-3 bg-blue-50 rounded-lg">
+            <p class="text-xs text-gray-500 mb-1">救生衣编号</p>
+            <p class="text-lg font-bold font-mono text-blue-700">{{ jacket.jacket_code }}</p>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-lg">
+            <p class="text-xs text-gray-500 mb-1">尺码</p>
+            <p class="text-lg font-bold text-gray-700">{{ jacket.size }}</p>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-lg">
+            <p class="text-xs text-gray-500 mb-1">所属码头</p>
+            <p class="text-lg font-bold text-gray-700">{{ jacket.dock_name or '-' }}</p>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-lg">
+            <p class="text-xs text-gray-500 mb-1">当前状态</p>
+            <p class="text-base font-bold">
+                {% if jacket.status == "在库" %}
+                <span class="px-2 py-1 bg-green-100 text-green-700 rounded-full">在库</span>
+                {% elif jacket.status == "已发放" %}
+                <span class="px-2 py-1 bg-blue-100 text-blue-700 rounded-full">已发放</span>
+                {% elif jacket.status == "晾挂中" %}
+                <span class="px-2 py-1 bg-amber-100 text-amber-700 rounded-full">晾挂中</span>
+                {% elif jacket.status == "已损坏" %}
+                <span class="px-2 py-1 bg-red-100 text-red-700 rounded-full">已损坏</span>
+                {% endif %}
+            </p>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-lg">
+            <p class="text-xs text-gray-500 mb-1">最近清洗日期</p>
+            <p class="text-base font-bold text-gray-700">{{ jacket.last_clean_date or '未记录' }}</p>
+        </div>
+        <div class="p-3 bg-gray-50 rounded-lg">
+            <p class="text-xs text-gray-500 mb-1">责任人</p>
+            <p class="text-base font-bold text-gray-700">{{ jacket.responsible_person or '-' }}</p>
+        </div>
+    </div>
+    <div class="mt-4 flex gap-2 flex-wrap">
+        <a href="/life-jackets/{{ jacket.id }}/edit" class="bg-blue-50 hover:bg-blue-100 text-blue-700 px-4 py-2 rounded-lg transition text-sm"><i class="ri-edit-line mr-1"></i>编辑档案</a>
+        <a href="/distributions?q={{ jacket.jacket_code }}" class="bg-gray-50 hover:bg-gray-100 text-gray-700 px-4 py-2 rounded-lg transition text-sm"><i class="ri-send-plane-line mr-1"></i>查看发放记录</a>
+        <a href="/recoveries?q={{ jacket.jacket_code }}" class="bg-gray-50 hover:bg-gray-100 text-gray-700 px-4 py-2 rounded-lg transition text-sm"><i class="ri-download-cloud-line mr-1"></i>查看回收记录</a>
+        <a href="/drying-records?q={{ jacket.jacket_code }}" class="bg-gray-50 hover:bg-gray-100 text-gray-700 px-4 py-2 rounded-lg transition text-sm"><i class="ri-sun-line mr-1"></i>查看晾挂记录</a>
+        <a href="/damage-reports?q={{ jacket.jacket_code }}" class="bg-gray-50 hover:bg-gray-100 text-gray-700 px-4 py-2 rounded-lg transition text-sm"><i class="ri-alert-line mr-1"></i>查看损坏记录</a>
+    </div>
+</div>
+
+<div class="bg-white rounded-xl shadow p-5">
+    <div class="flex items-center justify-between mb-6">
+        <h2 class="text-lg font-bold text-gray-800 flex items-center">
+            <i class="ri-flow-chart text-blue-600 mr-2"></i>全流程流转时间线
+            <span class="ml-2 text-sm text-gray-500 font-normal">共 {{ timeline|length }} 条记录</span>
+        </h2>
+    </div>
+    {% if timeline %}
+    <div class="relative">
+        <div class="absolute left-6 top-0 bottom-0 w-0.5 bg-gradient-to-b from-blue-300 via-green-300 via-amber-300 to-red-300"></div>
+        <div class="space-y-6">
+            {% for event in timeline %}
+            <div class="relative pl-16">
+                <div class="absolute left-0 w-12 h-12 rounded-full flex items-center justify-center shadow-lg z-10
+                    {% if event.color == 'blue' %}bg-blue-500 text-white
+                    {% elif event.color == 'green' %}bg-green-500 text-white
+                    {% elif event.color == 'amber' %}bg-amber-500 text-white
+                    {% elif event.color == 'red' %}bg-red-500 text-white
+                    {% endif %}">
+                    <i class="{{ event.icon }} text-xl"></i>
+                </div>
+                <div class="bg-gray-50 rounded-xl p-4 border border-gray-100 hover:shadow-md transition">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <div class="flex items-center gap-2">
+                            <span class="text-base font-bold text-gray-800">{{ event.type }}</span>
+                            <span class="px-2 py-0.5 text-xs rounded-full
+                                {% if event.color == 'blue' %}bg-blue-100 text-blue-700
+                                {% elif event.color == 'green' %}bg-green-100 text-green-700
+                                {% elif event.color == 'amber' %}bg-amber-100 text-amber-700
+                                {% elif event.color == 'red' %}bg-red-100 text-red-700
+                                {% endif %}">{{ event.date }}</span>
+                        </div>
+                        <div class="text-sm text-gray-500">
+                            第 {{ loop.index }} 次事件
+                        </div>
+                    </div>
+                    <div class="text-gray-700 font-medium mb-1">{{ event.title }}</div>
+                    <div class="text-sm text-gray-600">{{ event.description }}</div>
+                    {% if event.extra %}
+                    <div class="mt-2 pt-2 border-t border-gray-200 text-xs text-gray-500">
+                        {{ event.extra }}
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% else %}
+    <div class="text-center py-12">
+        <i class="ri-file-list-3-line text-4xl text-gray-300 mb-3"></i>
+        <p class="text-gray-400">该救生衣暂无流转记录</p>
+        <p class="text-sm text-gray-400 mt-1">可能是一件新入库的救生衣，尚未投入使用</p>
+    </div>
+    {% endif %}
+</div>
+{% elif query and not jacket %}
+<div class="bg-white rounded-xl shadow p-8 text-center">
+    <i class="ri-search-line text-5xl text-gray-300 mb-4"></i>
+    <p class="text-gray-500 text-lg">没有找到匹配的救生衣</p>
+    <p class="text-gray-400 text-sm mt-2">请检查编号是否正确，或尝试使用部分编号搜索</p>
+</div>
+{% else %}
+<div class="bg-white rounded-xl shadow p-8 text-center">
+    <i class="ri-road-map-line text-5xl text-blue-300 mb-4"></i>
+    <p class="text-gray-600 text-lg">请输入救生衣编号进行查询</p>
+    <p class="text-gray-400 text-sm mt-2">支持编号模糊搜索，系统将展示从发放、回收、晾挂、损坏上报到维修处理的完整时间线</p>
+    <div class="mt-6 grid grid-cols-2 md:grid-cols-4 gap-4 max-w-2xl mx-auto text-left">
+        <div class="p-4 bg-blue-50 rounded-lg">
+            <i class="ri-send-plane-line text-xl text-blue-600 mb-2"></i>
+            <p class="text-sm font-medium text-blue-800">发放登记</p>
+            <p class="text-xs text-blue-600">记录发放时间、领取人、码头</p>
+        </div>
+        <div class="p-4 bg-green-50 rounded-lg">
+            <i class="ri-download-cloud-line text-xl text-green-600 mb-2"></i>
+            <p class="text-sm font-medium text-green-800">回收登记</p>
+            <p class="text-xs text-green-600">记录回收时间、回收人、状况</p>
+        </div>
+        <div class="p-4 bg-amber-50 rounded-lg">
+            <i class="ri-sun-line text-xl text-amber-600 mb-2"></i>
+            <p class="text-sm font-medium text-amber-800">晾挂记录</p>
+            <p class="text-xs text-amber-600">记录晾挂位置、上下架时间</p>
+        </div>
+        <div class="p-4 bg-red-50 rounded-lg">
+            <i class="ri-alert-line text-xl text-red-600 mb-2"></i>
+            <p class="text-sm font-medium text-red-800">损坏处理</p>
+            <p class="text-xs text-red-600">记录损坏上报、处理结果</p>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

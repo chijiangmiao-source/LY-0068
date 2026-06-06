@@ -1,7 +1,14 @@
 {% extends "base.html" %}
 {% block title %}首页 - 救生衣管理系统{% endblock %}
 {% block content %}
-<h1 class="text-2xl font-bold text-gray-800 mb-6"><i class="ri-dashboard-line text-blue-600 mr-2"></i>数据概览</h1>
+<div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+    <h1 class="text-2xl font-bold text-gray-800"><i class="ri-dashboard-line text-blue-600 mr-2"></i>数据概览</h1>
+    <form method="get" action="/tracking" class="flex gap-2 flex-1 md:flex-none md:min-w-96">
+        <input type="text" name="q" placeholder="输入救生衣编号快速查询流转历史..." class="flex-1 min-w-48 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none">
+        <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg shadow transition whitespace-nowrap"><i class="ri-search-line mr-1"></i>追踪查询</button>
+    </form>
+</div>
+
 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
     <div class="bg-white rounded-xl shadow p-5 border-l-4 border-blue-500">
         <div class="flex items-center justify-between">
@@ -57,6 +64,222 @@
         <p class="text-sm text-gray-500 mt-3">个晾挂位</p>
     </div>
 </div>
+
+<div class="bg-gradient-to-r from-red-50 via-orange-50 to-amber-50 rounded-xl shadow border border-red-100 p-5 mb-6">
+    <h2 class="text-lg font-bold text-gray-800 mb-4 flex items-center">
+        <i class="ri-alarm-warning-line text-red-600 mr-2"></i>智能预警
+        <span class="ml-2 text-xs text-gray-500 font-normal">及时发现问题，快速响应处理</span>
+    </h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <a href="#alert-overdue" class="block bg-white rounded-lg shadow-sm hover:shadow-md transition p-4 border-l-4 border-red-500">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-sm text-gray-600">超期未回收</p>
+                    <p class="text-3xl font-bold text-red-600 mt-1">{{ alerts.overdue_not_recovered_count }}</p>
+                </div>
+                <div class="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center">
+                    <i class="ri-time-line text-2xl text-red-600"></i>
+                </div>
+            </div>
+            <p class="text-xs text-gray-500 mt-2">发放超过3天未回收</p>
+        </a>
+        <a href="#alert-drying" class="block bg-white rounded-lg shadow-sm hover:shadow-md transition p-4 border-l-4 border-orange-500">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-sm text-gray-600">晾挂超时</p>
+                    <p class="text-3xl font-bold text-orange-600 mt-1">{{ alerts.drying_timeout_count }}</p>
+                </div>
+                <div class="w-12 h-12 bg-orange-100 rounded-full flex items-center justify-center">
+                    <i class="ri-sun-line text-2xl text-orange-600"></i>
+                </div>
+            </div>
+            <p class="text-xs text-gray-500 mt-2">晾挂超过2天未下架</p>
+        </a>
+        <a href="#alert-clean" class="block bg-white rounded-lg shadow-sm hover:shadow-md transition p-4 border-l-4 border-amber-500">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-sm text-gray-600">长期未清洗</p>
+                    <p class="text-3xl font-bold text-amber-600 mt-1">{{ alerts.long_not_cleaned_count }}</p>
+                </div>
+                <div class="w-12 h-12 bg-amber-100 rounded-full flex items-center justify-center">
+                    <i class="ri-drop-line text-2xl text-amber-600"></i>
+                </div>
+            </div>
+            <p class="text-xs text-gray-500 mt-2">超过30天未清洗</p>
+        </a>
+        <a href="#alert-damage" class="block bg-white rounded-lg shadow-sm hover:shadow-md transition p-4 border-l-4 border-rose-500">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-sm text-gray-600">损坏未处理</p>
+                    <p class="text-3xl font-bold text-rose-600 mt-1">{{ alerts.damage_pending_count }}</p>
+                </div>
+                <div class="w-12 h-12 bg-rose-100 rounded-full flex items-center justify-center">
+                    <i class="ri-error-warning-line text-2xl text-rose-600"></i>
+                </div>
+            </div>
+            <p class="text-xs text-gray-500 mt-2">超过1天未处理的损坏上报</p>
+        </a>
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+    <div id="alert-overdue" class="bg-white rounded-xl shadow p-5">
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="text-lg font-bold text-gray-800"><i class="ri-time-line text-red-600 mr-2"></i>超期未回收预警</h2>
+            <a href="/distributions" class="text-sm text-blue-600 hover:text-blue-800"><i class="ri-arrow-right-line"></i>查看全部</a>
+        </div>
+        {% if alerts.overdue_not_recovered %}
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead>
+                    <tr class="border-b border-gray-200 text-left text-gray-600">
+                        <th class="py-2 px-2">救生衣编号</th>
+                        <th class="py-2 px-2">领取人</th>
+                        <th class="py-2 px-2">码头</th>
+                        <th class="py-2 px-2">发放日期</th>
+                        <th class="py-2 px-2">超期天数</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in alerts.overdue_not_recovered %}
+                    <tr class="border-b border-gray-100 hover:bg-red-50">
+                        <td class="py-2 px-2 font-mono text-blue-600">
+                            <a href="/tracking?q={{ r.jacket_code }}">{{ r.jacket_code }}</a>
+                        </td>
+                        <td class="py-2 px-2">{{ r.recipient_name }}</td>
+                        <td class="py-2 px-2">{{ r.dock_name }}</td>
+                        <td class="py-2 px-2">{{ r.distribute_date }}</td>
+                        <td class="py-2 px-2">
+                            <span class="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xs font-bold">{{ r.overdue_days }}天</span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-gray-400 text-center py-6"><i class="ri-checkbox-circle-line text-green-500 mr-1"></i>暂无超期未回收</p>
+        {% endif %}
+    </div>
+    <div id="alert-drying" class="bg-white rounded-xl shadow p-5">
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="text-lg font-bold text-gray-800"><i class="ri-sun-line text-orange-600 mr-2"></i>晾挂超时预警</h2>
+            <a href="/drying-records?status=晾挂中" class="text-sm text-blue-600 hover:text-blue-800"><i class="ri-arrow-right-line"></i>查看全部</a>
+        </div>
+        {% if alerts.drying_timeout %}
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead>
+                    <tr class="border-b border-gray-200 text-left text-gray-600">
+                        <th class="py-2 px-2">救生衣编号</th>
+                        <th class="py-2 px-2">晾挂区/挂位</th>
+                        <th class="py-2 px-2">晾挂日期</th>
+                        <th class="py-2 px-2">超时天数</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in alerts.drying_timeout %}
+                    <tr class="border-b border-gray-100 hover:bg-orange-50">
+                        <td class="py-2 px-2 font-mono text-blue-600">
+                            <a href="/tracking?q={{ r.jacket_code }}">{{ r.jacket_code }}</a>
+                        </td>
+                        <td class="py-2 px-2">{{ r.area_name }} / {{ r.rack_code }}</td>
+                        <td class="py-2 px-2">{{ r.hang_date }}</td>
+                        <td class="py-2 px-2">
+                            <span class="px-2 py-0.5 bg-orange-100 text-orange-700 rounded-full text-xs font-bold">{{ r.overdue_days }}天</span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-gray-400 text-center py-6"><i class="ri-checkbox-circle-line text-green-500 mr-1"></i>暂无晾挂超时</p>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+    <div id="alert-clean" class="bg-white rounded-xl shadow p-5">
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="text-lg font-bold text-gray-800"><i class="ri-drop-line text-amber-600 mr-2"></i>长期未清洗预警</h2>
+            <a href="/life-jackets" class="text-sm text-blue-600 hover:text-blue-800"><i class="ri-arrow-right-line"></i>查看全部</a>
+        </div>
+        {% if alerts.long_not_cleaned %}
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead>
+                    <tr class="border-b border-gray-200 text-left text-gray-600">
+                        <th class="py-2 px-2">救生衣编号</th>
+                        <th class="py-2 px-2">所属码头</th>
+                        <th class="py-2 px-2">最近清洗</th>
+                        <th class="py-2 px-2">未洗天数</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for j in alerts.long_not_cleaned %}
+                    <tr class="border-b border-gray-100 hover:bg-amber-50">
+                        <td class="py-2 px-2 font-mono text-blue-600">
+                            <a href="/tracking?q={{ j.jacket_code }}">{{ j.jacket_code }}</a>
+                        </td>
+                        <td class="py-2 px-2">{{ j.dock_name or '-' }}</td>
+                        <td class="py-2 px-2">{{ j.last_clean_date or '从未清洗' }}</td>
+                        <td class="py-2 px-2">
+                            {% if j.unclean_days %}
+                            <span class="px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full text-xs font-bold">{{ j.unclean_days }}天</span>
+                            {% else %}
+                            <span class="px-2 py-0.5 bg-red-100 text-red-700 rounded-full text-xs font-bold">从未清洗</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-gray-400 text-center py-6"><i class="ri-checkbox-circle-line text-green-500 mr-1"></i>全部已按时清洗</p>
+        {% endif %}
+    </div>
+    <div id="alert-damage" class="bg-white rounded-xl shadow p-5">
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="text-lg font-bold text-gray-800"><i class="ri-error-warning-line text-rose-600 mr-2"></i>损坏未处理预警</h2>
+            <a href="/damage-reports?status=待处理" class="text-sm text-blue-600 hover:text-blue-800"><i class="ri-arrow-right-line"></i>查看全部</a>
+        </div>
+        {% if alerts.damage_pending %}
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead>
+                    <tr class="border-b border-gray-200 text-left text-gray-600">
+                        <th class="py-2 px-2">救生衣编号</th>
+                        <th class="py-2 px-2">损坏等级</th>
+                        <th class="py-2 px-2">上报日期</th>
+                        <th class="py-2 px-2">待处理</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in alerts.damage_pending %}
+                    <tr class="border-b border-gray-100 hover:bg-rose-50">
+                        <td class="py-2 px-2 font-mono text-blue-600">
+                            <a href="/tracking?q={{ r.jacket_code }}">{{ r.jacket_code }}</a>
+                        </td>
+                        <td class="py-2 px-2">
+                            <span class="px-2 py-0.5 bg-rose-100 text-rose-700 rounded-full text-xs font-bold">{{ r.damage_level }}</span>
+                        </td>
+                        <td class="py-2 px-2">{{ r.report_date }}</td>
+                        <td class="py-2 px-2">
+                            <span class="px-2 py-0.5 bg-rose-100 text-rose-700 rounded-full text-xs font-bold">{{ r.pending_days }}天</span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-gray-400 text-center py-6"><i class="ri-checkbox-circle-line text-green-500 mr-1"></i>暂无待处理损坏</p>
+        {% endif %}
+    </div>
+</div>
+
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
     <div class="bg-white rounded-xl shadow p-5">
         <h2 class="text-lg font-bold text-gray-800 mb-4"><i class="ri-pie-chart-line text-blue-600 mr-2"></i>救生衣状态分布</h2>
@@ -113,6 +336,7 @@
                     <th class="py-3 px-2">发放日期</th>
                     <th class="py-3 px-2">操作员</th>
                     <th class="py-3 px-2">状态</th>
+                    <th class="py-3 px-2">追踪</th>
                 </tr>
             </thead>
             <tbody>
@@ -129,6 +353,9 @@
                         {% else %}
                         <span class="px-2 py-1 bg-amber-100 text-amber-700 rounded-full text-xs">未回收</span>
                         {% endif %}
+                    </td>
+                    <td class="py-3 px-2">
+                        <a href="/tracking?q={{ r.jacket_code }}" class="text-blue-600 hover:text-blue-800 text-xs"><i class="ri-road-map-line mr-1"></i>追踪</a>
                     </td>
                 </tr>
                 {% endfor %}

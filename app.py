@@ -97,6 +97,194 @@ async def logout(request: Request):
     return response
 
 
+def get_overdue_not_recovered(today):
+    threshold_days = 3
+    threshold_date = today - timedelta(days=threshold_days)
+    records = (
+        DistributionRecord.select(
+            DistributionRecord.all_columns(),
+            DistributionRecord.life_jacket.jacket_code.as_alias("jacket_code"),
+            DistributionRecord.distribute_dock.name.as_alias("dock_name"),
+        )
+        .where(
+            (DistributionRecord.is_recycled == "否") &
+            (DistributionRecord.distribute_date <= threshold_date)
+        )
+        .order_by(DistributionRecord.distribute_date, ascending=True)
+        .run_sync()
+    ) or []
+    for r in records:
+        r["overdue_days"] = (today - r["distribute_date"]).days
+    return records
+
+
+def get_drying_timeout(today):
+    threshold_days = 2
+    threshold_date = today - timedelta(days=threshold_days)
+    records = (
+        DryingRecord.select(
+            DryingRecord.all_columns(),
+            DryingRecord.life_jacket.jacket_code.as_alias("jacket_code"),
+            DryingRecord.drying_rack.rack_code.as_alias("rack_code"),
+            DryingRecord.drying_rack.drying_area.name.as_alias("area_name"),
+        )
+        .where(
+            (DryingRecord.status == "晾挂中") &
+            (DryingRecord.hang_date <= threshold_date)
+        )
+        .order_by(DryingRecord.hang_date, ascending=True)
+        .run_sync()
+    ) or []
+    for r in records:
+        r["overdue_days"] = (today - r["hang_date"]).days
+    return records
+
+
+def get_long_not_cleaned(today):
+    threshold_days = 30
+    threshold_date = today - timedelta(days=threshold_days)
+    jackets = (
+        LifeJacket.select(
+            LifeJacket.all_columns(),
+            LifeJacket.dock.name.as_alias("dock_name"),
+        )
+        .where(
+            ((LifeJacket.last_clean_date.is_null()) |
+             (LifeJacket.last_clean_date <= threshold_date))
+        )
+        .order_by(LifeJacket.last_clean_date, ascending=True)
+        .run_sync()
+    ) or []
+    for j in jackets:
+        if j["last_clean_date"]:
+            j["unclean_days"] = (today - j["last_clean_date"]).days
+        else:
+            j["unclean_days"] = None
+    return jackets
+
+
+def get_damage_pending(today):
+    threshold_days = 1
+    threshold_date = today - timedelta(days=threshold_days)
+    reports = (
+        DamageReport.select(
+            DamageReport.all_columns(),
+            DamageReport.life_jacket.jacket_code.as_alias("jacket_code"),
+        )
+        .where(
+            (DamageReport.status == "待处理") &
+            (DamageReport.report_date <= threshold_date)
+        )
+        .order_by(DamageReport.report_date, ascending=True)
+        .run_sync()
+    ) or []
+    for r in reports:
+        r["pending_days"] = (today - r["report_date"]).days
+    return reports
+
+
+def build_jacket_timeline(jacket_id):
+    events = []
+    dist_records = (
+        DistributionRecord.select(
+            DistributionRecord.all_columns(),
+            DistributionRecord.distribute_dock.name.as_alias("dock_name"),
+        )
+        .where(DistributionRecord.life_jacket == jacket_id)
+        .order_by(DistributionRecord.distribute_date, ascending=True)
+        .run_sync()
+    ) or []
+    for r in dist_records:
+        rec_status = "已回收" if r["is_recycled"] == "是" else "未回收"
+        dist_remark = "，备注：" + r["remark"] if r["remark"] else ""
+        events.append({
+            "type": "发放",
+            "date": r["distribute_date"],
+            "time": r["created_at"],
+            "icon": "ri-send-plane-line",
+            "color": "blue",
+            "title": "发放至 " + (r["dock_name"] or "未知码头"),
+            "description": "领取人：" + r["recipient_name"] + "，电话：" + (r["recipient_phone"] or "未填写") + "，操作员：" + (r["operator"] or "未知"),
+            "extra": "状态：" + rec_status + dist_remark,
+            "raw": r,
+        })
+    recv_records = (
+        RecoveryRecord.select(
+            RecoveryRecord.all_columns(),
+            RecoveryRecord.recovery_dock.name.as_alias("dock_name"),
+        )
+        .where(RecoveryRecord.life_jacket == jacket_id)
+        .order_by(RecoveryRecord.recovery_date, ascending=True)
+        .run_sync()
+    ) or []
+    for r in recv_records:
+        events.append({
+            "type": "回收",
+            "date": r["recovery_date"],
+            "time": r["created_at"],
+            "icon": "ri-download-cloud-line",
+            "color": "green",
+            "title": "在 " + (r["dock_name"] or "未知码头") + " 回收",
+            "description": "回收人：" + (r["recycler"] or "未知") + "，回收时状况：" + r["condition"],
+            "extra": "备注：" + (r["remark"] or "无"),
+            "raw": r,
+        })
+    dry_records = (
+        DryingRecord.select(
+            DryingRecord.all_columns(),
+            DryingRecord.drying_rack.rack_code.as_alias("rack_code"),
+            DryingRecord.drying_rack.drying_area.name.as_alias("area_name"),
+        )
+        .where(DryingRecord.life_jacket == jacket_id)
+        .order_by(DryingRecord.hang_date, ascending=True)
+        .run_sync()
+    ) or []
+    for r in dry_records:
+        extra_parts = ["状态：" + r["status"]]
+        if r["take_down_date"]:
+            extra_parts.append("下架日期：" + str(r["take_down_date"]))
+        if r["remark"]:
+            extra_parts.append("备注：" + r["remark"])
+        events.append({
+            "type": "晾挂",
+            "date": r["hang_date"],
+            "time": r["created_at"],
+            "icon": "ri-sun-line",
+            "color": "amber",
+            "title": "在 " + (r["area_name"] or "未知晾挂区") + " " + (r["rack_code"] or "未知挂位") + " 晾挂",
+            "description": "操作员：" + (r["operator"] or "未知"),
+            "extra": "，".join(extra_parts),
+            "raw": r,
+        })
+    damage_reports = (
+        DamageReport.select(
+            DamageReport.all_columns(),
+        )
+        .where(DamageReport.life_jacket == jacket_id)
+        .order_by(DamageReport.report_date, ascending=True)
+        .run_sync()
+    ) or []
+    for r in damage_reports:
+        extra_parts = ["状态：" + r["status"]]
+        if r["handler"]:
+            extra_parts.append("处理人：" + r["handler"])
+        if r["handle_remark"]:
+            extra_parts.append("处理备注：" + r["handle_remark"])
+        events.append({
+            "type": "损坏",
+            "date": r["report_date"],
+            "time": r["created_at"],
+            "icon": "ri-alert-line",
+            "color": "red",
+            "title": "损坏上报（" + r["damage_level"] + "）",
+            "description": "上报人：" + (r["reporter"] or "未知") + "，描述：" + r["description"],
+            "extra": "，".join(extra_parts),
+            "raw": r,
+        })
+    events.sort(key=lambda e: (e["date"], e["time"] or datetime.min))
+    return events
+
+
 @app.router.get("/")
 @require_auth
 async def dashboard(request: Request):
@@ -142,6 +330,22 @@ async def dashboard(request: Request):
         .run_sync()
     ) or []
 
+    overdue_not_recovered = get_overdue_not_recovered(today)
+    drying_timeout = get_drying_timeout(today)
+    long_not_cleaned = get_long_not_cleaned(today)
+    damage_pending = get_damage_pending(today)
+
+    alerts = {
+        "overdue_not_recovered_count": len(overdue_not_recovered),
+        "drying_timeout_count": len(drying_timeout),
+        "long_not_cleaned_count": len(long_not_cleaned),
+        "damage_pending_count": len(damage_pending),
+        "overdue_not_recovered": overdue_not_recovered[:5],
+        "drying_timeout": drying_timeout[:5],
+        "long_not_cleaned": long_not_cleaned[:5],
+        "damage_pending": damage_pending[:5],
+    }
+
     return render(
         request,
         "dashboard.html",
@@ -155,6 +359,53 @@ async def dashboard(request: Request):
         dock_stats=dock_stats,
         status_stats=status_stats,
         recent_distributions=recent_distributions,
+        alerts=alerts,
+    )
+
+
+@app.router.get("/tracking")
+@require_auth
+async def tracking_search(request: Request):
+    query = request.query.get("q", [""])[0]
+    error = request.query.get("error", [""])[0]
+    jacket = None
+    timeline = []
+    if query:
+        jacket = LifeJacket.select(
+            LifeJacket.all_columns(),
+            LifeJacket.dock.name.as_alias("dock_name"),
+        ).where(LifeJacket.jacket_code.ilike(f"%{query}%")).first().run_sync()
+        if jacket:
+            timeline = build_jacket_timeline(jacket["id"])
+        else:
+            error = f"未找到编号包含 '{query}' 的救生衣"
+    return render(
+        request,
+        "tracking/history.html",
+        query=query,
+        jacket=jacket,
+        timeline=timeline,
+        error=error,
+    )
+
+
+@app.router.get("/life-jackets/{jacket_id}/history")
+@require_auth
+async def life_jacket_history(request: Request, jacket_id: int):
+    jacket = LifeJacket.select(
+        LifeJacket.all_columns(),
+        LifeJacket.dock.name.as_alias("dock_name"),
+    ).where(LifeJacket.id == jacket_id).first().run_sync()
+    if not jacket:
+        return redirect("/tracking?error=救生衣不存在")
+    timeline = build_jacket_timeline(jacket_id)
+    return render(
+        request,
+        "tracking/history.html",
+        query=jacket["jacket_code"],
+        jacket=jacket,
+        timeline=timeline,
+        error="",
     )
 
 
